@@ -1,26 +1,33 @@
-# Windows assistant development
+# Windows manager development · 1.2
 
 User guides: [简体中文](../docs/windows.zh-CN.md) · [English](../docs/windows.md).
 
-The assistant targets .NET Framework 4.8 and C# 5, using the compiler bundled with Windows. No NuGet packages, SDK, browser engine, service, installer, Node.js, or Python are needed.
+The Windows manager targets C# 5 / .NET Framework 4.8 / WinForms, built with the Windows compiler. It remains a single EXE with no NuGet, SDK, browser engine, service, installer, Node.js, or Python runtime dependency.
 
 | File | Responsibility |
 | --- | --- |
-| `ProxyAssistant/Core.cs` | Validated settings, atomic persistence, process/configuration identity, state, rotating logs. |
-| `ProxyAssistant/Services.cs` | Hidden PowerShell helper, exact executable/process discovery, window controls, graceful restart, single-instance signal, opt-in HKCU login startup. |
-| `ProxyAssistant/UI.cs` | Native tray, panel, settings, diagnostics, asynchronous operations. |
-| `ProxyAssistant/Program.cs` | GUI entry point and optional `--background` / `--data-dir <directory>` arguments. |
-| `../Launch-ChatGPT.ps1` | Shared launcher, embedded during compilation. `-InspectOnly` is read-only; `-LaunchReportPath` optionally records an observed new process. Existing CLI defaults remain available. |
-| `build.ps1` | Built-in compiler discovery, code-drawn icon, staged compilation, single EXE output. |
-| `tests/` | Configuration/process tests, hidden helper tests, loopback/fixture lifecycle tests, native UI rendering, tray event loop. |
+| `ProxyAssistant/Core.cs` | Schema 2 settings, schema 1 migration with first-save backup, atomic persistence, legacy process identity, bounded logs. |
+| `ProxyAssistant/Library.cs` | Editable entries, adapter capabilities, defaults, launch fingerprints, per-entry state, native argument quoting. |
+| `ProxyAssistant/Services.cs` | Hidden PowerShell helper, targeted ChatGPT package discovery, canonical executable paths, exact process identity, normal lifecycle, single instance, opt-in login startup. |
+| `ProxyAssistant/AppServices.cs` | Managed adapter interface, desktop app/EXE launch, child-only proxy environment, restart preflight and owned-process closure, per-entry launch storage. |
+| `ProxyAssistant/UI.cs` | DPI-aware native library rows, editor, settings, details, diagnostics; Windows theme/high-contrast colors. |
+| `ProxyAssistant/ManagerContext.cs` | Async operations, persistence, targeted refresh, tray menu, independent startup preferences. |
+| `ProxyAssistant/Program.cs` | GUI entry; `--background` and `--data-dir <directory>`. |
+| `Create-Icon.cs` / `../logo.png` | Generate all seven icon sizes directly from the supplied PNG; embed the same ICO for the EXE, caption, tray, and sidebar. |
+| `../Launch-ChatGPT.ps1` | Embedded launcher; original proxy defaults, read-only `-InspectOnly`, explicit `-Direct`, structured additional arguments and launch reports. |
+| `tests/` | Configuration/library/state checks, hidden helper, loopback/fixture lifecycle, native rendering and tray event loop. |
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\build.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\tests\Run-Tests.ps1
 ```
 
-The PowerShell helper receives process-scoped proxy variables. It uses `UseShellExecute = false`, `CreateNoWindow = true`, and a bounded lifetime. Only a stuck helper created by the assistant may be terminated; normal target restart never force-kills the target. Target windows are enumerated by PID and title rather than trusting `Process.MainWindowHandle`, which may identify an input-method overlay.
+Use `-BuildOutputDirectory <folder>` if the normal executable is open. `-Filter <test name fragment>` runs a focused test group while iterating; run the unfiltered suite before delivery. Tests require ordinary desktop access and read-only access to the current-user Run key to confirm it was not changed.
 
-The test runner creates fixture applications under a new `.build/windows/tests-*/` directory. Package commands are replaced only in test helper processes. Fixtures capture arguments and environment variables, accept a normal close, and have a bounded fallback lifetime. Cleanup may stop only the exact fixture executable within that test directory. Tests never invoke the real app's launch/quit or modify login startup; HKCU startup is checked before and after.
+The application library is explicit. Default ChatGPT/Claude Code entries can be deleted without returning. Claude Code is a default desktop app, resolved from its MSIX package or known legacy desktop installation. No editable command goes through cmd.exe, and .cmd/.ps1/WSL launch entries are not executed. Both default desktop apps support launch, show, and normal restart. Generic EXE restart requires a matching launch record.
 
-Offscreen images under each test run's `previews/` folder are native control previews with example data, not screenshots or real-app network validation. Build output and private test artifacts are ignored by Git. The macOS implementation remains separate.
+Tests create fixture EXEs inside a new `.build/windows/tests-*/` directory. Only those exact executable paths and identities may be cleaned up. Real ChatGPT/Claude Code lifecycle and login startup are never changed. Native previews use isolated example data and layout magnification; real traffic and mixed-monitor DPI behavior need separate validation.
+
+Windows 11 caption/border colors are set per window using `DwmSetWindowAttribute`; Windows 10 keeps its standard frame, and high contrast keeps system colors. Rendering tests query the applied DWM attributes when supported. `DrawToBitmap` does not capture the DWM-composited frame: inspect an actual window when checking caption color. The isolated test workbench accepts `<test-directory> <fixture-exe> --ui-preview` and never connects UI actions to the real application backend.
+
+Local packages preserve the binary filename `App Proxy.exe`, data folder `AppProxyAssistant`, and source-dirty metadata. macOS retains its existing ChatGPT-only implementation.

@@ -1,63 +1,78 @@
-# Native Windows tray assistant
+# Selective App Proxy Manager 1.2 for Windows
 
 [简体中文](windows.zh-CN.md) · [Project home](../README.md)
 
-`App Proxy.exe` is a small native WinForms tray application with the project's PowerShell launcher embedded inside. Daily use requires only this one EXE. Windows PowerShell runs briefly, without a console window, for package discovery and launching ChatGPT.
+Version 1.2 adds an **editable application library and tray shortcuts**. A new library contains ChatGPT and Claude Code, both set to direct. Only configured entries are located; installed applications are not broadly scanned.
 
 ## Build and start
 
-Requirements: Windows 10 1903+ / Windows 11, .NET Framework 4.8+ (included), Windows PowerShell 5.1, the Microsoft Store ChatGPT app, and an existing HTTP/Mixed proxy listener.
-
-From the repository root:
+Requires Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1. Install target apps separately. Proxy mode needs an existing unauthenticated HTTP/Mixed listener on loopback.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\build.ps1
 ```
 
-The build uses the Windows built-in C# compiler without downloading dependencies. Visual Studio, the .NET SDK, Node.js, and Python are not required. Copy the resulting `dist/App Proxy.exe` to a stable location. Local builds are unsigned.
+The unsigned `dist/App Proxy.exe` is a standalone native executable. No installer, administrator access, SDK, Node.js, or Python is needed. Version metadata is 1.2.0; the executable name and data directory remain compatible.
 
-Double-click the EXE. Left-click its blue network tray icon to open the panel; right-click for actions. Windows may place the icon in its hidden-icons area. Closing the panel leaves the assistant in the tray. Quitting the assistant leaves ChatGPT running. Opening the assistant again with the same data directory shows the existing instance.
+Closing the window leaves the manager in the tray. Left-click opens the library; right-click exposes application shortcuts. Opening the EXE again with the same data directory wakes the existing window. Quitting the manager leaves target applications running. Labels are currently Chinese.
 
-## Configure and launch
+![Application library](images/windows/panel.jpg)
 
-1. Start your existing proxy client and verify its HTTP/Mixed listener.
-2. Open proxy settings and enter the actual local port, default `7890`.
-3. Completely quit ChatGPT before applying the configuration for the first time.
-4. Click the launch button. When the app is already running, the button shows its window instead.
-5. Verify actual app requests and rule matches in the proxy client's connections view.
+The Windows appearance follows the user's Claude Code desktop reference: a light gray sidebar, white content area, gray selection, monochrome line icons, and a rounded proxy entry bar at the bottom. The default content size is 1000 × 620 logical pixels. Add application, Application library, Refresh status, and Diagnostics are in the sidebar, with Settings at the bottom. Application rows retain two lines and a shared policy column; details expand on demand. Settings, the application editor, and diagnostics share typography, spacing, and bottom action bars. System dark mode and high contrast remain supported. See the [Claude Code style implementation and validation](plans/2026-11-30-claude-code-ui.md).
 
-Version 1 accepts unauthenticated HTTP/Mixed endpoints at `http://127.0.0.1:<port>`. Saving a new port requires a ChatGPT restart to attempt applying it.
+The EXE, title bar, tray, and sidebar brand use the supplied [logo.png](../logo.png), preserving its artwork and background. Each 16 / 20 / 24 / 32 / 48 / 64 / 256 icon entry is generated directly from the source and embedded as a 32-bit-alpha resource. On Windows 11, the caption matches the content surface (white in light mode), with the colored outer border removed. High contrast uses system colors; Windows 10 retains the native system frame. The policy selector and row actions are drawn by this program; option lists remain native system menus.
 
-![Native tray assistant panel](images/windows/panel.png)
+Images render actual WinForms controls with isolated example data. They are previews, not evidence of real application traffic.
 
-The interface currently uses Chinese labels. These previews render the real WinForms controls offscreen with isolated example data. They are not desktop screenshots or evidence of real proxy routing.
+## Library and adapters
 
-Launch at Windows login and automatic ChatGPT launch when the assistant starts are separate settings, both disabled by default. Automatic launch does not restart existing app processes. Move the EXE to a stable location before enabling login startup. This writes only the current user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AppProxyAssistant` value; unchecking and saving removes it.
+Add, edit, or remove entries. Names, adapter types, full EXE paths, working directories, arguments, policy, and automatic launch preferences are editable. Working directory and arguments are collapsed by default; use the blue More link to expand or collapse them. Their values are preserved and saved while hidden. Enter **one argument per line**, without wrapping an argument in extra quotes. Removing an entry does not uninstall or close the app; deleted defaults do not return, and an empty library remains empty.
 
-![Proxy settings and startup preferences](images/windows/settings.png)
+| Adapter | Scope | Applying policy |
+| --- | --- | --- |
+| ChatGPT / Microsoft Store | Targeted package lookup or an explicit EXE; launch flags and process environment | Next launch or a normal restart |
+| Claude Code desktop app | Targeted desktop package lookup or GUI `Claude.exe`; launch flags and process environment | Next launch or a normal restart |
+| Proxy-environment EXE | An EXE you have confirmed honors HTTP_PROXY / HTTPS_PROXY | Next launch; actual traffic still needs verification |
+| Launch-only EXE | Executable launch without proxy adaptation | Proxy selection is disabled |
 
-## Status and restart
+Blank built-in paths trigger targeted desktop app lookup. The default Claude Code entry is a desktop app, with launch, show, and normal restart actions. Its explicit entry must be a GUI executable.
 
-The panel distinguishes stopped, running with unconfirmed launch configuration, launched using the saved port, and a changed configuration requiring restart. A recorded launch must match the PID, process start time, executable path, and saved port. A reused PID alone cannot establish a match. This records a launch attempt with those settings, not proof that all network components honor them.
+![Application editor content preview](images/windows/app-editor-content.png)
 
-Restart checks the proxy first, requests a normal window close, and waits up to 12 seconds. A failed proxy check leaves the old app untouched. Some ChatGPT versions keep running after their window closes; the assistant then asks you to quit through ChatGPT's own menu and launch again. It never force-kills the app or continuously relaunches an exited app.
+Fields use white surfaces and subtle gray rounded borders. Adapter and policy menus use a light background, white selected items, and gray borders. Expanded options:
 
-The port check proves only TCP reachability. Verify login, chat, uploads, voice, and other actual traffic separately in your proxy client.
+![More launch options content preview](images/windows/app-editor-expanded-content.png)
 
-## Diagnostics and local data
+Selecting direct or proxy **saves intent** without closing a running app. Direct mode clears standard proxy variables in the new child environment; ChatGPT also receives a direct-connection flag. App-owned persistent settings and native components can still affect routing.
 
-Settings, launch records, backups, and rotating assistant logs live in `%LOCALAPPDATA%\AppProxyAssistant\`. The log records only assistant and launcher output, not a continuous ChatGPT console capture, conversations, or traffic. It rotates at approximately 1 MiB and retains two old files; timestamps use UTC. Unreadable or unsupported settings are preserved and automatic launch is suspended. Explicitly saving settings offers to back up the original before recovery.
+## Endpoint and evidence
 
-![Diagnostics and logs](images/windows/diagnostics.png)
+Settings accept `http://127.0.0.1:<port>`, default 7890. The endpoint check records TCP reachability and time, not application routing. Direct launches do not need a listening proxy.
 
-The assistant does not modify the system proxy, TUN, drivers, ChatGPT files, or system environment variables. MSIX activation can change with app releases; the package-context fallback is not guaranteed across versions.
+![Manager settings](images/windows/settings.jpg)
+
+Rows distinguish missing entry, stopped, externally running with unconfirmed configuration, launched with matching configuration, and changed configuration awaiting restart. `Stopped` reports only that the app is not running; the policy for its next launch is shown by the selector in the same row. A confirmed launch matches PID, start time, executable path, and a fingerprint of adapter, policy, endpoint when applicable, arguments, and working directory. Both default desktop apps expose pending restart when their launch configuration changes.
+
+The details panel exposes the basis for status. No traffic verification is inferred from a launch or open port. Check login, chat, uploads, voice, and Code operations individually in your proxy client's connections view; its rules determine the final PROXY / DIRECT exit.
+
+Proxy restart checks the endpoint before requesting a normal close. A failed check preserves the old process. Direct restart skips the endpoint check. ChatGPT versions that remain in the background must be quit through their own menu. Custom EXE restart requires a matching manager launch record and closes only that recorded process. Claude Code uses the same desktop lifecycle as ChatGPT.
+
+## Configuration and migration
+
+Data remains in `%LOCALAPPDATA%\AppProxyAssistant\`: schema 2 `settings.json`, per-entry `launches/<id>.json`, and bounded rotating `assistant.log` files. Logs omit user-entered argument contents and use UTC.
+
+Version 1 configuration is migrated in memory, retaining the old port and ChatGPT proxy/automatic-launch intent. Claude Code is added as direct. The original file is preserved as `settings.json.v1-backup-*` before the first save. The old launch record remains on disk but is not evidence for the new fingerprint model. The mistakenly seeded default CLI entry is corrected to the desktop adapter, with the original retained as `settings.json.claude-desktop-backup-*` before the first save. Deleted entries remain deleted.
+
+Unreadable or future-version settings remain intact; automatic launch pauses until explicit backup/recovery. Login startup and per-entry automatic launch are separate preferences, disabled by default. Existing preferences are retained during migration.
+
+The manager does not change the system proxy, TUN, routes, DNS, app files, or global environment. Apps outside the library are untouched. The original ChatGPT script remains proxy-by-default; its new `-Direct` switch is explicit.
+
+![Diagnostics](images/windows/diagnostics.jpg)
 
 ## Development
-
-See [`windows/README.md`](../windows/README.md) for the source layout. Run the isolated tests:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\tests\Run-Tests.ps1
 ```
 
-Tests use only temporary fixture applications and loopback listeners. They do not close/restart real ChatGPT or register login startup. Reports and native control previews are written under `.build/windows/tests-*/`. Real-app proxy routing requires manual verification.
+Tests use isolated fixture executables and loopback listeners, never real ChatGPT/Claude Code lifecycle or login startup changes. Reports and native previews are under `.build/windows/tests-*/`. See [source responsibilities](../windows/README.md).

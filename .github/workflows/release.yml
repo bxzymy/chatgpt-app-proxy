@@ -6,7 +6,7 @@ on:
       version:
         description: 'Release version, matching VERSION (without v)'
         required: true
-        default: '1.0.0'
+        default: '1.2.0'
         type: string
 
 permissions:

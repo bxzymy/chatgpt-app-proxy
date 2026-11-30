@@ -23,6 +23,8 @@ namespace AppProxyAssistant
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandle(IntPtr file, StringBuilder path, uint size, uint flags);
         [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
@@ -46,6 +48,36 @@ namespace AppProxyAssistant
                 return Path.GetFullPath(path.ToString());
             }
             finally { CloseHandle(handle); }
+        }
+
+        public static string ResolveFilePath(string path)
+        {
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                var buffer = new StringBuilder(32768);
+                uint length = GetFinalPathNameByHandle(file.SafeFileHandle.DangerousGetHandle(), buffer, (uint)buffer.Capacity, 0);
+                if (length == 0 || length >= buffer.Capacity) throw new Win32Exception(Marshal.GetLastWin32Error());
+                string resolved = buffer.ToString();
+                if (resolved.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) resolved = @"\\" + resolved.Substring(8);
+                else if (resolved.StartsWith(@"\\?\", StringComparison.Ordinal)) resolved = resolved.Substring(4);
+                return Path.GetFullPath(resolved);
+            }
+        }
+
+        public static bool IsGuiExecutable(string path)
+        {
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new BinaryReader(file))
+            {
+                if (file.Length < 128 || reader.ReadUInt16() != 0x5A4D) return false;
+                file.Position = 0x3C; int header = reader.ReadInt32();
+                if (header < 64 || header > file.Length - 94) return false;
+                file.Position = header; if (reader.ReadUInt32() != 0x00004550) return false;
+                file.Position = header + 24; ushort magic = reader.ReadUInt16();
+                if (magic != 0x10B && magic != 0x20B) return false;
+                file.Position = header + 24 + 68;
+                return reader.ReadUInt16() == 2;
+            }
         }
 
         public static List<IntPtr> AppWindows(int processId)
@@ -176,7 +208,7 @@ namespace AppProxyAssistant
                     process.WaitForExit(2000);
                     process.CancelOutputRead();
                     process.CancelErrorRead();
-                    throw new TimeoutException("后台启动步骤超时；ChatGPT 可能已启动，请检查状态或日志后重试。");
+                    throw new TimeoutException("后台启动步骤超时；应用可能已启动，请检查状态或日志后重试。");
                 }
                 // GUI descendants may inherit a pipe. Never wait indefinitely for EOF.
                 var drainWatch = Stopwatch.StartNew();
@@ -209,9 +241,13 @@ namespace AppProxyAssistant
         private readonly PowerShellRunner runner = new PowerShellRunner();
         private readonly IDictionary<string, string> childEnvironment;
         private readonly string preamble;
+        private readonly string application;
+        private string DisplayName { get { return application == "Claude" ? "Claude Code" : "ChatGPT"; } }
 
-        public LauncherBackend(string directory, FileLog log, string testPrefix, IDictionary<string, string> childEnvironment)
+        public LauncherBackend(string directory, FileLog log, string testPrefix, IDictionary<string, string> childEnvironment, string application = "ChatGPT")
         {
+            if (application != "ChatGPT" && application != "Claude") throw new ArgumentException("Unknown desktop application.");
+            this.application = application;
             this.directory = directory;
             this.log = log;
             this.childEnvironment = childEnvironment;
@@ -225,7 +261,7 @@ namespace AppProxyAssistant
 
         private ScriptResult Run(string arguments)
         {
-            var result = runner.Run(script, arguments, childEnvironment, preamble);
+            var result = runner.Run(script, arguments + " -Application '" + application + "'", childEnvironment, preamble);
             if (!string.IsNullOrWhiteSpace(result.Output)) log.Write(result.Output.Trim());
             if (!string.IsNullOrWhiteSpace(result.Error)) log.Write(result.Error.Trim());
             if (result.ExitCode != 0)
@@ -247,7 +283,10 @@ namespace AppProxyAssistant
         {
             var result = new List<ProcessIdentity>();
             if (target == null) return result;
-            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(target.ExecutablePath)))
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileNameWithoutExtension(target.ExecutablePath) };
+            if (!string.IsNullOrEmpty(target.ProcessNameHint)) names.Add(target.ProcessNameHint);
+            foreach (string name in names)
+            foreach (var process in Process.GetProcessesByName(name))
             {
                 using (process)
                 {
@@ -267,7 +306,7 @@ namespace AppProxyAssistant
                     {
                         try { if (process.HasExited) continue; } catch (InvalidOperationException) { continue; }
                         // An unreadable same-name process must not be treated as absent.
-                        throw new InvalidOperationException("无法确认同名进程的身份。请正常退出 ChatGPT 后重试。");
+                        throw new InvalidOperationException("无法确认同名进程的身份。请正常退出该应用后重试。");
                     }
                 }
             }
@@ -290,14 +329,22 @@ namespace AppProxyAssistant
 
         public LaunchRecord Launch(AppTarget target, int port)
         {
-            CheckProxy(port);
-            if (Find(target).Count != 0) throw new InvalidOperationException("ChatGPT 已在运行，请使用“重启并应用代理”。");
+            return LaunchConfigured(target, port, false, new List<string>(), "");
+        }
+
+        public LaunchRecord LaunchConfigured(AppTarget target, int port, bool direct, IList<string> arguments, string workingDirectory)
+        {
+            if (!direct) CheckProxy(port);
+            if (Find(target).Count != 0) throw new InvalidOperationException(DisplayName + " 已在运行，请使用“重启并应用”。");
             Directory.CreateDirectory(directory);
             string report = Path.Combine(directory, "launch-result-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                Run("-Port " + port.ToString(CultureInfo.InvariantCulture) + " -LaunchReportPath '" + report.Replace("'", "''") + "'");
-                if (!File.Exists(report)) throw new InvalidOperationException("启动请求已发送，但无法记录进程身份。请检查 ChatGPT 状态；代理配置未确认。");
+                string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(Json.Serializer.Serialize(arguments)));
+                Run("-Port " + port.ToString(CultureInfo.InvariantCulture) + (direct ? " -Direct" : "")
+                    + " -ArgumentsBase64 '" + encoded + "' -LaunchReportPath '" + report.Replace("'", "''") + "'"
+                    + (string.IsNullOrEmpty(workingDirectory) ? "" : " -WorkingDirectory '" + workingDirectory.Replace("'", "''") + "'"));
+                if (!File.Exists(report)) throw new InvalidOperationException("启动请求已发送，但无法记录进程身份。请检查 " + DisplayName + " 状态；启动配置未确认。");
                 var record = LaunchRecord.Parse(File.ReadAllText(report));
                 if (!string.Equals(record.executablePath, target.ExecutablePath, StringComparison.OrdinalIgnoreCase)
                     || record.port != port || !Find(target).Exists(record.Matches))
@@ -311,7 +358,7 @@ namespace AppProxyAssistant
         {
             foreach (var process in Find(target))
                 if (process.Window != IntPtr.Zero) { Native.ShowWindow(process.Window, process.Id); return; }
-            throw new InvalidOperationException("已检测到后台进程，但没有可显示的窗口。请通过 ChatGPT 自身的托盘图标打开窗口。");
+            throw new InvalidOperationException("已检测到后台进程。请通过 " + DisplayName + " 的托盘图标打开窗口。");
         }
 
         public void QuitGracefully(AppTarget target)
@@ -331,14 +378,14 @@ namespace AppProxyAssistant
                 }
             }
             if (original.Count == 0) return;
-            if (!requested) throw new InvalidOperationException("无法请求正常退出。请从 ChatGPT 菜单完全退出后，再点击启动。");
+            if (!requested) throw new InvalidOperationException("请从 " + DisplayName + " 菜单完全退出后，再点击启动。");
             var watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < 12000)
             {
                 if (Find(target).Count == 0) return;
                 Thread.Sleep(200);
             }
-            throw new InvalidOperationException("ChatGPT 尚未完全退出，可能仍驻留后台。请从 ChatGPT 菜单选择退出，再点击启动；助手不会强制结束进程。");
+            throw new InvalidOperationException(DisplayName + " 仍驻留后台。请从应用菜单选择退出，再点击启动。");
         }
     }
 

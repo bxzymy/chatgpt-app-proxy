@@ -4,8 +4,8 @@ using System.Reflection;
 using System.Runtime.Versioning;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("App Proxy")]
-[assembly: AssemblyDescription("Native Windows tray assistant for the ChatGPT app proxy launcher")]
+[assembly: AssemblyTitle("Selective App Proxy Manager")]
+[assembly: AssemblyDescription("Selective application proxy manager with an editable application library")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace AppProxyAssistant
@@ -32,7 +32,7 @@ namespace AppProxyAssistant
                     if (!instance.IsFirst) return;
                     var store = new SettingsStore(directory);
                     var log = new FileLog(directory);
-                    var backend = new LauncherBackend(directory, log, null, null);
+                    var backend = new ManagedBackend(directory, log);
                     Application.Run(new TrayContext(store, log, backend, instance, background));
                 }
             }

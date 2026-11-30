@@ -1,8 +1,10 @@
-# ChatGPT App Proxy (Windows / macOS)
+# Selective App Proxy Manager
 
 [简体中文](README.zh-CN.md)
 
-Native tray and menu bar assistants that launch the installed official ChatGPT desktop app with an existing HTTP/Mixed proxy. Configure the assistant once, then use its icon to launch, show, or request a normal restart of ChatGPT.
+Windows 1.2 offers a lightweight editable application library and tray shortcuts. New libraries contain ChatGPT and Claude Code, both direct; configure explicit proxy policy per app without broadly scanning installed software. macOS retains its existing ChatGPT-specific menu bar assistant.
+
+Principles: **explicit proxy first, direct by default, no TUN dependency, verifiable status**. ChatGPT and Claude Code are default desktop apps with launch, show, and normal restart actions; generic EXEs use the appropriate adapter.
 
 ## Download
 
@@ -15,32 +17,32 @@ Open [GitHub Releases](https://github.com/bxzymy/chatgpt-app-proxy/releases) and
 
 Each package includes the application, English and Chinese instructions, the MIT license, and source/version metadata. `SHA256SUMS.txt` accompanies the two ZIPs. Download a platform ZIP from release assets; GitHub's automatic **Source code** archives contain source rather than a built app.
 
-Windows builds are unsigned. macOS builds use ad-hoc signing without Apple notarization; the package instructions cover first-open handling. See [v1.0.0 release notes](docs/releases/v1.0.0.md) and the [release preparation guide](docs/RELEASING.md).
+Windows builds are unsigned. macOS builds use ad-hoc signing without Apple notarization; the package instructions cover first-open handling. Source version is 1.2.0; see [release notes](docs/releases/v1.2.0.md) and [release preparation](docs/RELEASING.md). This does not imply that a remote 1.2 release has been published.
 
 ## Quick start
 
-1. Install the official ChatGPT desktop app and start your existing proxy client, such as Clash Verge Rev / Mihomo.
-2. Confirm its **HTTP or Mixed** listener. System proxy and TUN can stay disabled.
-3. Extract the release ZIP. Put the EXE in a stable folder on Windows, or move the `.app` into Applications on macOS.
-4. Open the assistant and save the actual proxy setting. Windows uses the loopback port, default `127.0.0.1:7890`; macOS accepts an HTTP/Mixed address and the selected ChatGPT.app path.
-5. Completely quit ChatGPT before applying the proxy for the first time, then launch it through the assistant. Verify real requests and rule matches in your proxy client's **Connections** view.
+1. On Windows, extract the ZIP to a stable folder, open `App Proxy.exe`, and install the target applications you want to use.
+2. Default entries use direct policy. ChatGPT uses targeted Microsoft Store lookup; Claude Code uses targeted Claude desktop app lookup. Set an explicit EXE path when needed.
+3. For proxy use, configure your existing HTTP/Mixed loopback listener in settings, default `127.0.0.1:7890`, then select proxy for that app. System proxy and TUN are not required.
+4. Both default desktop apps apply policy on the next launch or normal restart.
+5. Verify actual requests and rule matches in your proxy client's **Connections** view. An open port or launch record is not a traffic verification result.
 
-Closing the panel leaves the assistant in its tray/menu bar. Quitting the assistant leaves ChatGPT running. Login startup and automatic ChatGPT launch are separate options, both off by default. Restart checks the proxy before requesting a normal close/quit. If Windows ChatGPT keeps running after its window closes, quit it from its own menu and launch again.
+Closing the window leaves the manager in the tray; quitting leaves applications running. Login startup and per-entry automatic launch are separate and off for new profiles. Migration preserves existing intent and backs up the original on first save. For macOS, follow the [macOS guide](docs/macos.md).
 
 ## Requirements
 
 | Platform | Assistant requirements |
 | --- | --- |
-| Windows | Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1 (included), installed Microsoft Store ChatGPT. |
+| Windows | Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1 (included); install target applications separately. |
 | macOS | macOS 13+ for the assistant, a compatible installed official ChatGPT.app. The assistant bundle includes Apple Silicon and Intel executable slices; ChatGPT's own hardware/OS requirements still apply. |
 
-Daily use does not require an installer, administrator access, a .NET SDK, Xcode, Node.js, or Python. The interface currently uses Chinese labels. Both platforms require a working unauthenticated HTTP/Mixed proxy; this project does not provide proxy servers.
+Daily use does not require an installer, administrator access, a .NET SDK, Xcode, Node.js, or Python. Labels are Chinese. Proxy mode needs an existing unauthenticated HTTP/Mixed listener; Windows direct launches do not. This project does not supply proxy servers.
 
 ## Interface previews
 
 | Windows tray panel | macOS menu bar panel |
 | --- | --- |
-| ![Native Windows panel](docs/images/windows/panel.png) | ![Native macOS panel](docs/images/macos/panel.png) |
+| ![Native Windows panel](docs/images/windows/panel.jpg) | ![Native macOS panel](docs/images/macos/panel.png) |
 
 These previews render the actual native controls offscreen using isolated example data. They are not desktop screenshots or evidence of real proxy routing. Settings and diagnostics previews are in the platform guides.
 

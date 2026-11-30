@@ -1,27 +1,27 @@
-# Windows 应用代理助手
+# Selective App Proxy Manager 1.2 · Windows
 
 [English](README.md)
 
-这是为已安装的 Microsoft Store 版 ChatGPT 提供的原生托盘助手，使用你已有的本地 HTTP / Mixed 代理。
+原生单文件应用库管理器，默认含 ChatGPT、Claude Code，均直连。用户可编辑、添加和移除条目，不扫描全部软件。
 
-## 使用方法
+## 使用
 
-1. 解压 ZIP 到固定目录，保留其中的 `App Proxy.exe`。
-2. 启动代理客户端，确认 HTTP / Mixed 监听端口。
-3. 双击 `App Proxy.exe`，在「代理设置」中修改端口，默认 `7890`。
-4. 首次应用代理前，从 ChatGPT 自身菜单完全退出，再点击「启动 ChatGPT」。
-5. 在代理客户端的连接页面确认真实请求与规则命中。
+1. 解压并将 `App Proxy.exe` 放在固定位置，双击打开应用库。
+2. ChatGPT 定向查找 Microsoft Store 版，Claude Code 定向查找 Claude 桌面 App。未定位时设置 EXE 入口。
+3. 在应用行选择“直连 / 使用代理”。代理入口在“设置”中填写，默认 `http://127.0.0.1:7890`。
+4. ChatGPT 与 Claude Code 均在下次启动或“重启并应用”时采用策略。
+5. 在代理客户端中验证真实请求。端口可连接、启动记录匹配都不代表全部流量已验证。
 
-要求 Windows 10 1903+ / Windows 11、系统自带的 .NET Framework 4.8+ 与 Windows PowerShell 5.1，以及已安装的官方 Microsoft Store ChatGPT。没有安装器，日常无需 SDK、Node.js 或 Python。
+“添加应用 / 编辑应用”支持名称、适配方式、完整 EXE 路径、工作目录、每行一个参数和独立自动启动偏好。默认 Claude Code 按桌面 App 管理，提供启动、显示和正常重启。通用 EXE 只有在自身支持代理环境变量时才适用该适配器。
 
-左键点击托盘图标打开面板，右键显示菜单；图标可能位于隐藏图标区域。关闭面板后助手继续驻留；退出助手后 ChatGPT 保持运行。登录自启动和助手启动时自动启动 ChatGPT 是独立选项，默认均关闭。
+关闭窗口继续驻留托盘，退出管理器保留应用运行。登录自启动与逐应用自动启动独立，默认关闭。重启只请求正常关闭，不强制终止；旧配置迁移保留原意图，首次保存前备份。
 
-重启仅请求正常关闭。ChatGPT 若继续驻留后台，请从其自身菜单完全退出后再启动。端口可连接、进程已启动，都不能证明应用所有组件的流量已走代理。本助手不提供代理服务器，不修改系统代理或 TUN。
+要求 Windows 10 1903+ / Windows 11、系统自带 .NET Framework 4.8+ 和 Windows PowerShell 5.1。无安装器、SDK、Node.js 或 Python 依赖。目标应用和代理客户端由用户自行安装。
 
-## 文件与本地数据
+## 文件与数据
 
-EXE 未进行代码签名。`BUILD-INFO.json` 记录版本和源码提交，`APP_SHA256SUMS.txt` 记录 EXE 校验值；发布包的整体校验值在 Release 的 `SHA256SUMS.txt` 中。
+EXE 未签名。`BUILD-INFO.json` 记录版本、源码提交和工作区状态；`APP_SHA256SUMS.txt` 记录 EXE 哈希。配置与有限日志仍在 `%LOCALAPPDATA%\AppProxyAssistant\`。
 
-配置与轮转日志保存在 `%LOCALAPPDATA%\AppProxyAssistant\`。移动或删除 EXE 前，请先在设置中关闭登录自启动并退出助手。MIT 许可证见随附 `LICENSE`。
+本工具不提供代理服务器，不修改系统代理、TUN、路由、DNS 或系统环境变量。直连策略不覆盖应用自身持久代理配置。移动 EXE 前，请在设置中关闭登录自启动并退出管理器。许可证见 `LICENSE`。
 
-[完整 Windows 指南](https://github.com/bxzymy/chatgpt-app-proxy/blob/main/docs/windows.zh-CN.md) · [项目源码](https://github.com/bxzymy/chatgpt-app-proxy)
+[完整指南](https://github.com/bxzymy/chatgpt-app-proxy/blob/main/docs/windows.zh-CN.md) · [项目源码](https://github.com/bxzymy/chatgpt-app-proxy)

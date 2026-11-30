@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch] $SkipBuild, [string] $BuildOutputDirectory)
+param([switch] $SkipBuild, [string] $BuildOutputDirectory, [string] $Filter)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -17,18 +17,19 @@ $fixture = Join-Path $fixtureDirectory 'ChatGPT.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed.' }
 $testExecutable = Join-Path $run 'App Proxy.Tests.exe'
 $iconPath = Join-Path $run 'AppProxy.ico'
-Add-Type -AssemblyName System.Drawing
-$appIcon = [Drawing.Icon]::ExtractAssociatedIcon((Join-Path $BuildOutputDirectory 'App Proxy.exe'))
+$appAssembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $BuildOutputDirectory 'App Proxy.exe')))
+$iconResource = $appAssembly.GetManifestResourceStream('AppProxy.Icon.ico')
+if ($null -eq $iconResource) { throw 'The built application does not contain the shared icon resource.' }
 try {
     $stream = [IO.File]::Create($iconPath)
-    try { $appIcon.Save($stream) } finally { $stream.Dispose() }
+    try { $iconResource.CopyTo($stream) } finally { $stream.Dispose() }
 }
-finally { $appIcon.Dispose() }
-$sources = @('Core.cs', 'Services.cs', 'UI.cs') | ForEach-Object { Join-Path $root "windows\ProxyAssistant\$_" }
+finally { $iconResource.Dispose() }
+$sources = @('Core.cs', 'Library.cs', 'Services.cs', 'AppServices.cs', 'UI.cs', 'ManagerContext.cs') | ForEach-Object { Join-Path $root "windows\ProxyAssistant\$_" }
 $options = @('/nologo', '/target:exe', '/platform:anycpu', '/optimize+', '/codepage:65001', '/warn:4', '/warnaserror+',
     "/out:$testExecutable", "/win32icon:$iconPath", "/win32manifest:$(Join-Path $root 'windows\app.manifest')",
     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll',
-    "/resource:$(Join-Path $root 'Launch-ChatGPT.ps1'),AppProxy.Launcher.ps1")
+    "/resource:$(Join-Path $root 'Launch-ChatGPT.ps1'),AppProxy.Launcher.ps1", "/resource:$iconPath,AppProxy.Icon.ico")
 & $compiler @options @sources (Join-Path $PSScriptRoot 'AssistantTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
 # Use redirected pipes: no console window is created for test helper processes.
@@ -42,6 +43,7 @@ $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 $start.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
 $start.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
+if ($Filter) { $start.EnvironmentVariables['APP_PROXY_TEST_FILTER'] = $Filter }
 $process = New-Object Diagnostics.Process
 $process.StartInfo = $start
 $process.Start() | Out-Null

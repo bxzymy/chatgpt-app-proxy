@@ -21,13 +21,15 @@ New-Item -ItemType Directory -Path $staging -Force | Out-Null
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $iconHelper = Join-Path $staging 'CreateIcon.exe'
 $icon = Join-Path $staging 'AppProxy.ico'
+$logo = Join-Path $root 'logo.png'
+if (-not (Test-Path -LiteralPath $logo -PathType Leaf)) { throw 'The application icon source logo.png was not found.' }
 & $compiler /nologo /target:winexe /optimize+ "/out:$iconHelper" /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'Create-Icon.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Icon helper compilation failed.' }
-$iconProcess = Start-Process -FilePath $iconHelper -ArgumentList ('"' + $icon + '"') -WindowStyle Hidden -Wait -PassThru
+$iconProcess = Start-Process -FilePath $iconHelper -ArgumentList ('"' + $icon + '" "' + $logo + '" "' + (Join-Path $staging 'icon-previews') + '"') -WindowStyle Hidden -Wait -PassThru
 if ($iconProcess.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $icon)) { throw 'Icon generation failed.' }
 
 $candidate = Join-Path $staging 'App Proxy.exe'
-$sources = @('Core.cs', 'Services.cs', 'UI.cs', 'Program.cs') | ForEach-Object { Join-Path $PSScriptRoot "ProxyAssistant\$_" }
+$sources = @('Core.cs', 'Library.cs', 'Services.cs', 'AppServices.cs', 'UI.cs', 'ManagerContext.cs', 'Program.cs') | ForEach-Object { Join-Path $PSScriptRoot "ProxyAssistant\$_" }
 $versionSource = Join-Path $staging 'VersionInfo.cs'
 [IO.File]::WriteAllText($versionSource, ('[assembly: System.Reflection.AssemblyVersion("' + $version + '.0")]' + [Environment]::NewLine +
     '[assembly: System.Reflection.AssemblyFileVersion("' + $version + '.0")]' + [Environment]::NewLine +
@@ -41,7 +43,7 @@ $options = @(
     '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/codepage:65001', '/warn:4', '/warnaserror+',
     "/out:$candidate", "/win32icon:$icon", "/win32manifest:$manifestPath",
     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll',
-    "/resource:$(Join-Path $root 'Launch-ChatGPT.ps1'),AppProxy.Launcher.ps1"
+    "/resource:$(Join-Path $root 'Launch-ChatGPT.ps1'),AppProxy.Launcher.ps1", "/resource:$icon,AppProxy.Icon.ico"
 )
 & $compiler @options @sources
 if ($LASTEXITCODE -ne 0) { throw 'Assistant compilation failed.' }

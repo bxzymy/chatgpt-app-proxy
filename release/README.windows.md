@@ -1,27 +1,27 @@
-# App Proxy for Windows
+# Selective App Proxy Manager 1.2 for Windows
 
 [简体中文](README.zh-CN.md)
 
-This package contains a native tray assistant for the installed Microsoft Store ChatGPT app. It uses your existing local HTTP/Mixed proxy; it does not provide a proxy server or change the system proxy/TUN.
+A standalone native application library with tray shortcuts. New libraries contain ChatGPT and Claude Code, both direct. Entries are editable; installed software is not broadly scanned.
 
 ## Start
 
-1. Extract the ZIP into a stable folder. Keep `App Proxy.exe` there.
-2. Start your proxy client and check its HTTP/Mixed port.
-3. Double-click `App Proxy.exe`. Open **代理设置** (proxy settings) to change the default port `7890`.
-4. Completely quit ChatGPT before applying this configuration for the first time, then click **启动 ChatGPT** (launch).
-5. Verify actual app requests in your proxy client's connections view.
+1. Extract the ZIP to a stable folder and open `App Proxy.exe`.
+2. ChatGPT uses targeted Microsoft Store lookup. Claude Code uses targeted Claude desktop app lookup. Set an explicit EXE path when needed.
+3. Select direct or proxy per app. Configure the loopback HTTP/Mixed port in settings, default `http://127.0.0.1:7890`.
+4. Both default desktop apps apply changes on the next launch or normal restart.
+5. Verify actual requests in your proxy client. Open ports and matching launch records are not proof of full traffic coverage.
 
-Requirements: Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1 (included), and the installed official Microsoft Store ChatGPT app. No installer, SDK, Node.js, or Python is needed. The interface currently uses Chinese labels.
+The editor supports names, adapters, full EXE paths, working directories, one argument per line, and per-entry automatic launch. The default Claude Code entry is a desktop app with launch, show, and normal restart actions. Generic proxy-environment adaptation requires the target EXE to honor those variables.
 
-Left-click the tray icon to open the panel; right-click for actions. Windows may hide the icon under its tray overflow menu. Closing the panel leaves the assistant running; quitting the assistant leaves ChatGPT running. Automatic ChatGPT launch and login startup are independent and off by default.
+Closing the window leaves the manager in the tray; quitting leaves applications running. Login startup and automatic app launch are independent and off by default. Restart uses a normal close. Migration preserves old proxy/startup intent and backs up the original before the first save.
 
-Restart requests a normal close. If ChatGPT keeps running in the background, quit it from its own menu and click launch again. The assistant does not force-kill it. A port check or process record does not establish proxy routing for every app component.
+Requires Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1, included with supported Windows. No installer, SDK, Node.js, or Python is required. Install target applications and proxy clients separately. UI labels are Chinese.
 
 ## Files and data
 
-The executable is unsigned. `BUILD-INFO.json` identifies the version and source commit; `APP_SHA256SUMS.txt` hashes the EXE. Public release archive hashes are in the release's `SHA256SUMS.txt`.
+The EXE is unsigned. `BUILD-INFO.json` records version, source commit, and dirty-tree status; `APP_SHA256SUMS.txt` hashes the EXE. Settings and bounded logs remain in `%LOCALAPPDATA%\AppProxyAssistant\`.
 
-Settings and rotating logs live in `%LOCALAPPDATA%\AppProxyAssistant\`. To move/delete the EXE, first disable login startup in its settings and quit the assistant. The MIT license is included in `LICENSE`.
+No proxy server, system proxy/TUN changes, routes, DNS changes, or global environment changes are supplied. Direct policy does not override app-owned persistent configuration. Disable login startup before moving the EXE. The MIT license is included.
 
-[Full Windows guide](https://github.com/bxzymy/chatgpt-app-proxy/blob/main/docs/windows.md) · [Project source](https://github.com/bxzymy/chatgpt-app-proxy)
+[Full guide](https://github.com/bxzymy/chatgpt-app-proxy/blob/main/docs/windows.md) · [Source](https://github.com/bxzymy/chatgpt-app-proxy)
