@@ -15,15 +15,26 @@ test('macOS native launch lifecycle uses only a temporary fixture application an
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'app-proxy-integration-'));
     const fixture = path.join(root, 'ChatGPT Fixture.app');
     const capture = path.join(root, 'captured.json');
-    const fixtureSource = path.join(root, 'fixture.js');
-    fs.writeFileSync(fixtureSource, `ObjC.import('Cocoa');\nfunction run() {\nvar env = $.NSProcessInfo.processInfo.environment;\nvar selected = {};\n['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy','NO_PROXY','no_proxy'].forEach(function(k) { selected[k] = ObjC.unwrap(env.objectForKey(k)) || ''; });\nvar result = JSON.stringify({ arguments: ObjC.deepUnwrap($.NSProcessInfo.processInfo.arguments), environment: selected });\n$(result).writeToFileAtomicallyEncodingError(${JSON.stringify(capture)}, true, $.NSUTF8StringEncoding, null);\n}\nfunction idle() { return 1; }\n`);
-    run('/usr/bin/osacompile', ['-l', 'JavaScript', '-s', '-o', fixture, fixtureSource]);
-    fs.renameSync(path.join(fixture, 'Contents/MacOS/applet'), path.join(fixture, 'Contents/MacOS/ChatGPT'));
-    const plist = path.join(fixture, 'Contents/Info.plist');
-    run('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleExecutable ChatGPT', plist]);
-    run('/usr/libexec/PlistBuddy', ['-c', `Add :CFBundleIdentifier string local.appproxy.fixture.${process.pid}`, plist]);
-    run('/usr/libexec/PlistBuddy', ['-c', 'Add :LSUIElement bool true', plist]);
-    run('/usr/bin/codesign', ['--force', '--sign', '-', fixture]);
+    const secondFixture = path.join(root, 'Claude Fixture.app'), secondCapture = path.join(root, 'captured-claude.json');
+    const nativeFixture = path.join(root, '原生 Fixture.app'), nativeCapture = path.join(root, 'captured-native.json');
+    function createFixture(bundle, output, executable, id) {
+        const source = path.join(root, id + '.js');
+        fs.writeFileSync(source, `ObjC.import('Cocoa');\nfunction run() {\nvar env = $.NSProcessInfo.processInfo.environment;\nvar selected = {};\n['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy','NO_PROXY','no_proxy'].forEach(function(k) { selected[k] = ObjC.unwrap(env.objectForKey(k)) || ''; });\nvar result = JSON.stringify({ arguments: ObjC.deepUnwrap($.NSProcessInfo.processInfo.arguments), environment: selected });\n$(result).writeToFileAtomicallyEncodingError(${JSON.stringify(output)}, true, $.NSUTF8StringEncoding, null);\n}\nfunction idle() { return 1; }\n`);
+        run('/usr/bin/osacompile', ['-l', 'JavaScript', '-s', '-o', bundle, source]);
+        fs.renameSync(path.join(bundle, 'Contents/MacOS/applet'), path.join(bundle, 'Contents/MacOS/' + executable));
+        const plist = path.join(bundle, 'Contents/Info.plist');
+        run('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleExecutable ' + executable, plist]);
+        run('/usr/libexec/PlistBuddy', ['-c', `Add :CFBundleIdentifier string local.appproxy.fixture.${process.pid}.${id}`, plist]);
+        run('/usr/libexec/PlistBuddy', ['-c', 'Add :LSUIElement bool true', plist]);
+        run('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
+    }
+    createFixture(fixture, capture, 'ChatGPT', 'chatgpt');
+    createFixture(secondFixture, secondCapture, 'Claude', 'claude');
+    createFixture(nativeFixture, nativeCapture, 'Native', 'native');
+    // This passive copy is inspected for metadata only; its placeholder framework is never executed.
+    const metadataFixture = path.join(root, 'Framework Metadata.app');
+    fs.cpSync(nativeFixture, metadataFixture, { recursive: true });
+    fs.mkdirSync(path.join(metadataFixture, 'Contents/Frameworks/Electron Framework.framework'), { recursive: true });
 
     const connections = [];
     const sockets = new Set();
@@ -43,7 +54,7 @@ test('macOS native launch lifecycle uses only a temporary fixture application an
         await Promise.all([listen(first), listen(second), listen(blocker)]);
         const closedPort = blocker.address().port;
         await new Promise(resolve => blocker.close(resolve));
-        const options = { fixture, capture, data: path.join(root, 'data'), port: first.address().port, secondPort: second.address().port, closedPort };
+        const options = { fixture, capture, secondFixture, secondCapture, nativeFixture, nativeCapture, metadataFixture, data: path.join(root, 'data'), port: first.address().port, secondPort: second.address().port, closedPort };
         const optionsPath = path.join(root, 'options.json');
         fs.writeFileSync(optionsPath, JSON.stringify(options));
         const combined = ['Core.js', 'Platform.js', 'App.js'].map(name => fs.readFileSync(path.join(native, 'ProxyAssistant', name), 'utf8')).join('\n') + '\n' + fs.readFileSync(path.join(__dirname, 'native-harness.js'), 'utf8');
@@ -62,14 +73,15 @@ test('macOS native launch lifecycle uses only a temporary fixture application an
                 else { try { resolve(JSON.parse(stdout)); } catch (error) { reject(new Error(`${error.message}: ${stdout}\n${stderr}`)); } }
             });
         });
-        assert.ok(result.total >= 20, JSON.stringify(result));
+        assert.ok(result.total >= 40, JSON.stringify(result));
         assert.ok(connections.includes('chatgpt.com:443'), 'CONNECT request must reach the local proxy; no real external request is made');
+        assert.ok(connections.includes('claude.ai:443'), 'the selected app uses its own HTTPS test address');
         process.stdout.write(`Native checks: ${result.checks.join('; ')}\n`);
     } finally {
         for (const socket of sockets) socket.destroy();
         await Promise.all([first, second, blocker].map(server => new Promise(resolve => { if (server.listening) server.close(resolve); else resolve(); })));
-        // Only the uniquely named temporary fixture is addressed, never a real ChatGPT process.
-        const cleanup = `ObjC.import('Cocoa'); var apps=$.NSWorkspace.sharedWorkspace.runningApplications; for(var i=0;i<apps.count;i++){var a=apps.objectAtIndex(i);try{if(a.bundleURL.path.js===${JSON.stringify(fixture)}){a.terminate;}}catch(_){}}`;
+        // Cleanup is limited to the three unique temporary bundles, never installed apps.
+        const cleanup = `ObjC.import('Cocoa'); var paths=${JSON.stringify([fixture, secondFixture, nativeFixture])};var apps=$.NSWorkspace.sharedWorkspace.runningApplications; for(var i=0;i<apps.count;i++){var a=apps.objectAtIndex(i);try{if(paths.indexOf(a.bundleURL.path.js)!==-1){a.terminate;}}catch(_){}}`;
         try { run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', cleanup]); } catch (_) { /* Preserve artifacts when debugging a failed test. */ }
         if (process.env.APP_PROXY_KEEP_TEST_ARTIFACTS !== '1') fs.rmSync(root, { recursive: true, force: true });
     }

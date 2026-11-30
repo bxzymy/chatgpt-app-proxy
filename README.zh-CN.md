@@ -4,6 +4,8 @@
 
 Windows 原生托盘助手和 macOS 原生菜单栏助手，为已安装的官方 ChatGPT 桌面应用保存代理设置，并提供启动、显示与正常重启操作。配置一次后，通过托盘／菜单栏图标使用。
 
+macOS 1.1 版支持为多个应用分别配置代理：ChatGPT、实验性 Claude、兼容的 Electron／Chromium 应用和仅环境变量启动方式。点击菜单栏面板的“添加应用…”开始配置，兼容性边界见 [macOS 指南](docs/macos.zh-CN.md)。
+
 ## 下载
 
 打开 [GitHub Releases](https://github.com/bxzymy/chatgpt-app-proxy/releases)，选择与你的平台对应的发布包。如果尚无已公开版本，可使用下方的源码构建方法。
@@ -15,14 +17,14 @@ Windows 原生托盘助手和 macOS 原生菜单栏助手，为已安装的官�
 
 每个包包含程序、中英文说明、MIT 许可证和版本／源码提交信息。两个 ZIP 的校验值见同一 Release 的 `SHA256SUMS.txt`。请下载发布附件中的平台 ZIP；GitHub 自动附带的 **Source code** 是源码归档，不包含构建好的程序。
 
-Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公证。首次打开的处理方法见包内说明。另见 [v1.0.0 发布说明](docs/releases/v1.0.0.md) 与 [发布准备流程](docs/RELEASING.md)。
+Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公证。首次打开的处理方法见包内说明。另见 [v1.1.0 发布说明](docs/releases/v1.1.0.md) 与 [发布准备流程](docs/RELEASING.md)。
 
 ## 第一次使用
 
 1. 安装官方 ChatGPT 桌面应用，启动已有的 Clash Verge Rev / Mihomo 等代理客户端。
 2. 确认 **HTTP 或 Mixed** 监听入口正常。系统代理和 TUN 可以保持关闭。
 3. 解压发布包。Windows 把 EXE 放在固定目录；macOS 把 `.app` 放进「应用程序」。
-4. 打开助手，保存实际代理配置。Windows 填写本地端口，默认 `127.0.0.1:7890`；macOS 填写 HTTP / Mixed 地址并选择 ChatGPT.app。
+4. 打开助手，保存实际代理配置。Windows 填写本地端口，默认 `127.0.0.1:7890`；macOS 填写 HTTP / Mixed 地址并选择目标应用。
 5. 首次应用代理前，请从 ChatGPT 自身菜单完全退出，再通过助手启动。在代理客户端的「连接」页面验证真实请求和规则命中。
 
 关闭面板后，助手继续在托盘／菜单栏驻留；退出助手后 ChatGPT 保持运行。登录自启动和助手启动时自动启动 ChatGPT 是独立选项，默认均关闭。重启会先检查代理，再请求正常关闭或退出。如果 Windows ChatGPT 关闭窗口后仍驻留后台，请从其自身菜单完全退出后再启动。
@@ -32,7 +34,7 @@ Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公�
 | 平台 | 助手要求 |
 | --- | --- |
 | Windows | Windows 10 1903+ / Windows 11，系统自带的 .NET Framework 4.8+ 与 Windows PowerShell 5.1，以及已安装的 Microsoft Store 版 ChatGPT。 |
-| macOS | 助手要求 macOS 13+，并已安装与系统兼容的官方 ChatGPT.app。助手本身包含 Apple Silicon 与 Intel 架构；目标 ChatGPT 仍需满足其自身的硬件与系统要求。 |
+| macOS | 助手要求 macOS 13+，并已安装兼容的 `.app`。助手本身包含 Apple Silicon 与 Intel 架构；各目标应用仍需满足其自身的硬件与系统要求。 |
 
 日常无需安装器、管理员权限、.NET SDK、Xcode、Node.js 或 Python。界面目前为中文。两端都需要已有的无认证 HTTP / Mixed 代理，本项目不提供代理服务器。
 

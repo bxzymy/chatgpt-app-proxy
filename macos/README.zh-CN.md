@@ -27,7 +27,9 @@ bash macos/build.sh
 | `create-icon.js` | 使用 AppKit 重建图标资源的开发脚本。 |
 | `tests/` | 模型测试、隔离应用生命周期测试及打包入口测试。 |
 
-应用配置与代理入口分开保存。适配器注册表当前仅启用 `chatgpt`；Claude 等未来适配器需要独立验证。修改一个共享入口时，会为当前应用建立独立副本，避免改变其他应用配置。启动记录同时检查 PID、进程启动时间、路径和配置标识，避免 PID 复用造成误判。
+1.1 版的适配器注册表包含 `chatgpt`、`claude`（实验性）、`chromium` 和 `environment`。应用配置与代理入口分开保存，支持添加、编辑、移除，以及按应用独立的测试网址和启动设置。选择器根据可执行文件和框架信息建议启动方式；这不代表网络兼容性已经验证。
+
+配置继续使用 schema 1，旧 ChatGPT 配置与启动记录可直接读取。修改共享入口时为当前应用建立独立副本；重复路径、重复 bundle ID 和助手自身会被拒绝。移除最后一个应用后保留可添加应用的空状态。启动记录检查 PID、进程启动时间、路径及配置标识；环境变量模式单独标记为“已请求代理启动”，不使用参数校验的已确认状态。
 
 ## 验证
 
@@ -43,22 +45,24 @@ node --test macos/tests/core.test.js
 node --test macos/tests/*.test.js
 ```
 
-原生测试只操作临时模拟应用和回环 HTTP 代理，覆盖 Cocoa 按钮与定时器事件、参数和环境变量传递、重复打开、正常重启、代理失效时保留旧实例、日志轮转及真实应用包入口。不会控制真实 ChatGPT、注册登录项或启用全局快捷键。
+原生测试只操作临时模拟应用和回环 HTTP 代理，覆盖多个应用同时接收不同代理、单独重启时不影响其他实例、环境变量模式、添加与移除、空状态、诊断结果隔离、Cocoa 事件、失败时保留旧实例、日志轮转及真实应用包入口。不会控制真实 ChatGPT 或 Claude、注册登录项或启用全局快捷键。
 
 `.github/workflows/macos-assistant.yml` 只针对 macOS 源码和相关文档执行模型测试与构建，不改动 Windows 启动方式，也不依赖 GUI 集成测试。
 
 ## 重建文档界面预览
 
-截图是原生控件的离屏渲染，使用独立示例配置；生成过程不启动真实 ChatGPT。
+图片是原生控件的离屏渲染，使用临时示例配置和模拟状态；不是桌面截屏。生成过程不启动真实应用、不执行网络检查，也不改动用户配置。
 
 ```bash
 mkdir -p .build
-cat macos/ProxyAssistant/Core.js macos/ProxyAssistant/Platform.js macos/ProxyAssistant/App.js > .build/assistant-preview.js
-osascript -l JavaScript .build/assistant-preview.js --ui-self-test --data-dir "$PWD/.build/preview-profile" --render-preview "$PWD/docs/images/macos"
+cat macos/ProxyAssistant/Core.js macos/ProxyAssistant/Platform.js macos/ProxyAssistant/App.js macos/render-previews.js > .build/assistant-preview.js
+osascript -l JavaScript .build/assistant-preview.js "$PWD/docs/images/macos"
 ```
 
 ## 扩展范围
 
-首版只向兼容的网络组件传入代理参数和环境变量，不能保证全流量覆盖。后续新增应用时，应分别验证登录、聊天、上传、语音及工具功能；不能把同为 Electron 或支持环境变量当作已兼容的证据。代理客户端仍负责实际出口和规则。
+通用模式只向兼容的网络组件传入参数或环境变量，不能保证任意应用或全部流量覆盖。新增专用适配器时，在 `Core.js` 注册名称、测试网址、可执行文件限制和参数生成函数；纯环境变量适配器返回空参数数组。若目标不支持这些机制，需要其自身的代理设置，不能依靠此助手强制转发。
+
+每个真实应用及版本仍应分别验证登录、聊天、上传、语音及工具功能。代理客户端负责实际出口和规则；模拟应用测试验证配置与传参隔离，不代替真实应用的兼容性验证。
 
 登录项与辅助功能授权由用户在设置中选择；本地签名的应用没有 Apple 公证，公开分发需另行处理签名与公证。

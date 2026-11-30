@@ -126,3 +126,118 @@ test('diagnostics redact credentials and API tokens', () => {
     assert.equal(sanitized.includes('password'), false);
     assert.equal(sanitized.includes('abc123'), false);
 });
+
+function addApp(config, options = {}) {
+    return core.saveApplication(config, null, {
+        name: 'Claude', bundlePath: '/Applications/Claude.app', adapter: 'claude',
+        autoLaunch: false, proxyName: 'Claude 专用', proxyAddress: 'http://127.0.0.1:7891',
+        testURL: 'https://claude.ai', ...options
+    }, { exists: true, executable: options.adapter === 'environment' ? 'Native App' : 'Claude', bundleIdentifier: 'test.claude', chromium: true });
+}
+
+test('existing v1 configuration and launch records work without a migration', () => {
+    const { config, app, proxy, metadata } = fixture();
+    assert.deepEqual(core.validateConfiguration(config), config);
+    assert.equal(core.testURLFor(app), 'https://chatgpt.com');
+    assert.equal(core.launchPlan(app, proxy, metadata).signature, JSON.stringify(['chatgpt', app.bundlePath, 'http://127.0.0.1:7890', '1.2.3', 'ChatGPT']));
+});
+
+test('adding and editing a second application preserves the first app, proxy and preferences', () => {
+    const { config } = fixture();
+    config.preferences = { launchAtLogin: true, globalShortcut: true };
+    const original = core.copy(config);
+    const added = addApp(config);
+    const second = added.applications[1];
+    assert.deepEqual(config, original);
+    assert.deepEqual(added.applications[0], original.applications[0]);
+    assert.equal(core.getProxy(added, second).port, 7891);
+    const edited = core.saveApplication(added, second.id, {
+        name: 'Claude 工作', bundlePath: second.bundlePath, adapter: 'claude', autoLaunch: true,
+        proxyName: '工作入口', proxyAddress: 'http://[::1]:8890', testURL: 'https://claude.ai/login'
+    }, { exists: true, executable: 'Claude', bundleIdentifier: 'test.claude' });
+    assert.equal(edited.applications.length, 2);
+    assert.equal(edited.applications[1].id, second.id);
+    assert.equal(edited.applications[1].autoLaunch, true);
+    assert.equal(core.testURLFor(edited.applications[1]), 'https://claude.ai/login');
+    assert.equal(core.getProxy(edited, edited.applications[0]).port, 7890);
+    assert.deepEqual(edited.preferences, original.preferences);
+});
+
+test('duplicate paths, bundle copies, and the helper itself cannot be added', () => {
+    const { config } = fixture();
+    const added = addApp(config);
+    assert.throws(() => addApp(added), /已经添加/);
+    assert.throws(() => addApp(added, { bundlePath: '/Users/example/Claude Copy.app' }), /副本/);
+    assert.throws(() => core.saveApplication(config, null, {
+        name: '助手', bundlePath: '/Applications/App Proxy.app', adapter: 'environment', autoLaunch: false,
+        proxyName: '代理', proxyAddress: 'http://127.0.0.1:7890', testURL: 'https://example.com'
+    }, { exists: true, executable: 'applet', bundleIdentifier: 'local.appproxy.assistant' }), /助手自身/);
+});
+
+test('removal cleans only an unused app proxy and supports an empty application list', () => {
+    const { config } = fixture();
+    const added = addApp(config);
+    const removed = core.removeApplication(added, added.applications[1].id);
+    assert.deepEqual(removed, config);
+    const empty = core.removeApplication(removed, 'chatgpt');
+    assert.equal(empty.applications.length, 0);
+    assert.equal(empty.proxies.length, 0);
+    assert.equal(addApp(empty).applications.length, 1);
+    added.applications[1].proxyId = added.applications[0].proxyId;
+    const shared = core.removeApplication(added, 'chatgpt');
+    assert.equal(core.getProxy(shared, shared.applications[0]).port, 7890);
+});
+
+test('native environment mode never adds Chromium flags or claims verified proxy routing', () => {
+    const config = addApp(fixture().config, { adapter: 'environment', name: 'Native App' });
+    const app = config.applications[1], proxy = core.getProxy(config, app);
+    const metadata = { exists: true, executable: 'Native App', bundleIdentifier: 'test.claude', chromium: false };
+    const plan = core.launchPlan(app, proxy, metadata);
+    assert.equal(plan.verification, 'launch-request');
+    assert.deepEqual(plan.appArguments, []);
+    assert.equal(plan.arguments.includes('--args'), false);
+    assert.equal(plan.environment.HTTPS_PROXY, 'http://127.0.0.1:7891');
+    const running = { pid: 20, launchTime: 4 };
+    const receipt = { ...running, bundlePath: app.bundlePath, signature: plan.signature, verification: plan.verification };
+    assert.equal(core.runtimeState(app, proxy, metadata, running, receipt).kind, 'requested');
+    assert.equal(core.runtimeState(app, { ...proxy, port: 8890 }, metadata, running, receipt).kind, 'pending');
+});
+
+test('Claude and generic Chromium modes pass scoped flags and reject incompatible metadata', () => {
+    const config = addApp(fixture().config), app = config.applications[1], proxy = core.getProxy(config, app);
+    const metadata = { exists: true, executable: 'Claude', chromium: true, bundleIdentifier: 'test.claude' };
+    assert.ok(core.launchPlan(app, proxy, metadata).appArguments.includes('--proxy-server=http://127.0.0.1:7891'));
+    assert.throws(() => core.launchPlan(app, proxy, { ...metadata, executable: 'Safari' }), /Claude/);
+    const generic = { ...app, adapter: 'chromium' };
+    assert.equal(core.launchPlan(generic, proxy, metadata).verification, 'arguments');
+    assert.throws(() => core.launchPlan(generic, proxy, { ...metadata, chromium: false }), /未检测到/);
+    assert.equal(core.runtimeState(generic, proxy, { ...metadata, chromium: false }, null, null).kind, 'incompatible');
+    assert.throws(() => core.launchPlan(app, proxy, { ...metadata, bundleIdentifier: 'changed.app' }), /标识已改变/);
+});
+
+test('application inference uses executable identity and framework metadata', () => {
+    assert.equal(core.suggestedAdapter({ executable: 'ChatGPT' }), 'chatgpt');
+    assert.equal(core.suggestedAdapter({ executable: 'Claude' }), 'claude');
+    assert.equal(core.suggestedAdapter({ executable: 'Code', chromium: true }), 'chromium');
+    assert.equal(core.suggestedAdapter({ executable: 'Native App', chromium: false }), 'environment');
+});
+
+test('diagnostic URLs are app-specific HTTPS addresses and cannot contain credentials or options', () => {
+    const config = addApp(fixture().config);
+    assert.equal(core.testURLFor(config.applications[0]), 'https://chatgpt.com');
+    assert.equal(core.testURLFor(config.applications[1]), 'https://claude.ai');
+    assert.equal(core.validateTestURL('https://[::1]:8443/status'), 'https://[::1]:8443/status');
+    for (const value of ['http://example.com', 'https://user:pass@example.com', '--output=/tmp/file', 'https://example.com\n', 'https://example.com?token=abc', 'https://example.com:65536', 'https://[:::1]']) {
+        assert.throws(() => core.validateTestURL(value), value);
+    }
+});
+
+test('application limit failures leave the original configuration intact', () => {
+    const { config } = fixture();
+    for (let i = 1; i < 32; i++) {
+        config.applications.push({ ...config.applications[0], id: 'app-' + i, bundlePath: '/Applications/App ' + i + '.app' });
+    }
+    const original = core.copy(config);
+    assert.throws(() => addApp(config), /最多保存/);
+    assert.deepEqual(config, original);
+});

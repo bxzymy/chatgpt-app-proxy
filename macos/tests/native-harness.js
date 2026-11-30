@@ -57,6 +57,33 @@ function run(argv) {
 
         var loaded = appProxyAssistant.store.loadReceipts();
         check(C.runtimeState(app, C.getProxy(appProxyAssistant.config, app), P.metadata(app.bundlePath), P.runningApplications(app.bundlePath)[0], loaded[app.id]).kind === 'managed', 'persisted launch record restores process identity');
+
+        $.NSApplication.sharedApplication.sendActionToFrom('addApplication:', appProxyAssistant.actions, null);
+        check(appProxyAssistant.settings.appId === null, 'native add action opens an independent new application form');
+        appProxyAssistant.useApplicationPath(options.secondFixture);
+        check(appProxyAssistant.settings.adapterIds[Number(appProxyAssistant.settings.adapter.indexOfSelectedItem)] === 'claude', 'application picker infers the Claude launch mode');
+        check(P.metadata(options.metadataFixture).chromium, 'bundle framework detection recognizes the generic Chromium launch mode');
+        appProxyAssistant.settings.address.stringValue = 'http://127.0.0.1:' + options.secondPort;
+        $.NSApplication.sharedApplication.sendActionToFrom('saveSettings:', appProxyAssistant.actions, null);
+        var secondApp = appProxyAssistant.currentApplication();
+        check(appProxyAssistant.config.applications.length === 2 && Number(appProxyAssistant.appChooser.numberOfItems) === 2, 'saving adds the app to the native switcher');
+        check(C.getProxy(appProxyAssistant.config, appProxyAssistant.config.applications[0]).port === options.port, 'adding a second app preserves the first proxy');
+        appProxyAssistant.startApplication(secondApp, false);
+        check(waitFor(function () { return appProxyAssistant.stateFor(secondApp).kind === 'managed'; }, 15), 'a second app launches concurrently with its own proxy flags');
+        var secondPID = P.runningApplications(options.secondFixture)[0].pid;
+        check(waitFor(function () { return P.exists(options.secondCapture); }, 4), 'second app recorded its launch environment');
+        var secondCaptured = JSON.parse(P.read(options.secondCapture));
+        check(secondCaptured.environment.HTTPS_PROXY === 'http://127.0.0.1:' + options.secondPort, 'second app receives its separate proxy endpoint');
+        check(secondCaptured.arguments.indexOf('--proxy-server=' + secondCaptured.environment.HTTPS_PROXY) !== -1, 'second app receives its own Chromium proxy argument');
+        check(P.runningApplications(options.fixture)[0].pid === firstPID, 'launching a second app does not restart the first');
+        appProxyAssistant.showDiagnostics();
+        appProxyAssistant.runDiagnostic();
+        appProxyAssistant.appChooser.selectItemAtIndex(0);
+        appProxyAssistant.selectApplication();
+        check(waitFor(function () { return !appProxyAssistant.diagnosticPending[secondApp.id]; }, 16), 'per-app HTTPS diagnostic finishes after switching apps');
+        check(Boolean(appProxyAssistant.diagnosticResults[secondApp.id]) && !appProxyAssistant.diagnosticResults[app.id], 'diagnostic results stay associated with the originating app');
+
+        app = appProxyAssistant.currentApplication();
         appProxyAssistant.startApplication(app, false);
         check(waitFor(function () { return !appProxyAssistant.busy[app.id]; }, 8), 'show-window request completes');
         check(P.runningApplications(options.fixture).length === 1 && P.runningApplications(options.fixture)[0].pid === firstPID, 'opening twice reuses the same application process');
@@ -73,6 +100,22 @@ function run(argv) {
         appProxyAssistant.startApplication(app, true);
         check(waitFor(function () { return appProxyAssistant.stateFor(app).kind === 'managed' && P.runningApplications(options.fixture)[0].pid !== firstPID; }, 20), 'graceful restart replaces process and applies new proxy');
         check(waitFor(function () { return JSON.parse(P.read(options.capture)).environment.HTTPS_PROXY === 'http://127.0.0.1:' + options.secondPort; }, 4), 'new proxy environment reaches restarted process');
+        check(P.runningApplications(options.secondFixture)[0].pid === secondPID && JSON.parse(P.read(options.secondCapture)).environment.HTTPS_PROXY === secondCaptured.environment.HTTPS_PROXY, 'reconfiguring and restarting one app preserves the other process and proxy');
+
+        appProxyAssistant.addApplication();
+        appProxyAssistant.useApplicationPath(options.nativeFixture);
+        check(appProxyAssistant.settings.adapterIds[Number(appProxyAssistant.settings.adapter.indexOfSelectedItem)] === 'environment', 'native app defaults to environment-only mode');
+        appProxyAssistant.settings.address.stringValue = 'http://127.0.0.1:' + options.port;
+        appProxyAssistant.saveSettings();
+        var nativeApp = appProxyAssistant.currentApplication();
+        appProxyAssistant.startApplication(nativeApp, false);
+        check(waitFor(function () { return appProxyAssistant.stateFor(nativeApp).kind === 'requested'; }, 15), 'environment-only launch is explicitly unverified');
+        check(waitFor(function () { return P.exists(options.nativeCapture); }, 4), 'native app recorded its launch environment');
+        var nativeCaptured = JSON.parse(P.read(options.nativeCapture));
+        check(nativeCaptured.environment.HTTPS_PROXY === 'http://127.0.0.1:' + options.port, 'environment-only app receives its own proxy variables');
+        check(!nativeCaptured.arguments.some(function (value) { return value.indexOf('--proxy-server=') === 0; }), 'environment-only app receives no Chromium switches');
+        appProxyAssistant.appChooser.selectItemAtIndex(0);
+        appProxyAssistant.selectApplication();
 
         var probe = null;
         appProxyAssistant.runner.probe(C.getProxy(appProxyAssistant.config, app), 'https://chatgpt.com', function (result) { probe = result; });
@@ -82,6 +125,22 @@ function run(argv) {
         P.runningApplications(options.fixture)[0].native.terminate;
         check(waitFor(function () { return P.runningApplications(options.fixture).length === 0; }, 8), 'normal exit remains stopped');
         check(appProxyAssistant.stateFor(app).kind === 'stopped', 'normal exit does not trigger an automatic restart');
+
+        var originalAlert = apAlert;
+        apAlert = function () { return true; }; // Simulate confirmation only for these isolated fixtures.
+        try {
+            while (appProxyAssistant.config.applications.length) { appProxyAssistant.removeApplication(); }
+        } finally { apAlert = originalAlert; }
+        check(P.runningApplications(options.secondFixture)[0].pid === secondPID, 'removing configuration leaves the target app running');
+        check(appProxyAssistant.config.proxies.length === 0 && !appProxyAssistant.currentApplication(), 'removing the final app leaves a valid empty configuration');
+        check(appProxyAssistant.primaryButton.title.js === '添加应用…' && !appProxyAssistant.diagnostics.probe.enabled, 'empty native UI offers adding an app and disables HTTPS tests');
+        appProxyAssistant.showPreferences();
+        appProxyAssistant.savePreferences();
+        check(appProxyAssistant.config.applications.length === 0 && !appProxyAssistant.config.preferences.launchAtLogin && !appProxyAssistant.config.preferences.globalShortcut, 'assistant preferences remain accessible without any app and do not change application settings');
+        appProxyAssistant.addApplication();
+        appProxyAssistant.useApplicationPath(options.nativeFixture);
+        appProxyAssistant.saveSettings();
+        check(appProxyAssistant.config.applications.length === 1, 'an application can be added again after removing every entry');
 
         var corruption = new P.Store(options.data + '/corrupt');
         P.write(corruption.configPath, '{"schemaVersion":99}');
@@ -96,7 +155,7 @@ function run(argv) {
         check(P.exists(store.logPath + '.1') && P.read(store.logPath).indexOf('rotation-check') !== -1, 'native diagnostic log rotates at its size limit');
         return JSON.stringify({ checks: checks, total: checks.length });
     } finally {
-        P.runningApplications(options.fixture).forEach(function (item) { item.native.terminate; });
+        [options.fixture, options.secondFixture, options.nativeFixture].forEach(function (path) { P.runningApplications(path).forEach(function (item) { item.native.terminate; }); });
         $.NSStatusBar.systemStatusBar.removeStatusItem(appProxyAssistant.statusItem);
     }
 }
