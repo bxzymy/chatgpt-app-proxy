@@ -2,9 +2,11 @@
 
 [English](README.md)
 
-Windows 1.2 提供轻量应用库与托盘入口：默认包含 ChatGPT、Claude Code，均直连；用户可添加、编辑、移除应用，并为各应用选择显式代理。列表由用户维护，不扫描全部软件。macOS 保留现有 ChatGPT 专用菜单栏助手。
+Windows 1.2 提供轻量应用库与托盘入口：默认包含 ChatGPT、Claude Code，均直连；用户可添加、编辑、移除应用，并为各应用选择显式代理。列表由用户维护，不扫描全部软件。macOS 保留已有菜单栏实现，以及 1.1 版本引入的逐应用设置。
 
 核心原则：**显式代理优先、默认直连、无 TUN 依赖、可验证**。ChatGPT 和 Claude Code 均为默认桌面 App，支持启动、显示和正常重启；其他 EXE 可选择对应适配方式。
+
+macOS 1.1 版支持为多个应用分别配置代理：ChatGPT、实验性 Claude、兼容的 Electron／Chromium 应用和仅环境变量启动方式。点击菜单栏面板的“添加应用…”开始配置，兼容性边界见 [macOS 指南](docs/macos.zh-CN.md)。
 
 ## 下载
 
@@ -34,7 +36,7 @@ Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公�
 | 平台 | 助手要求 |
 | --- | --- |
 | Windows | Windows 10 1903+ / Windows 11，系统自带的 .NET Framework 4.8+ 与 Windows PowerShell 5.1；目标应用另行安装。 |
-| macOS | 助手要求 macOS 13+，并已安装与系统兼容的官方 ChatGPT.app。助手本身包含 Apple Silicon 与 Intel 架构；目标 ChatGPT 仍需满足其自身的硬件与系统要求。 |
+| macOS | 助手要求 macOS 13+，并已安装兼容的 `.app`。助手本身包含 Apple Silicon 与 Intel 架构；各目标应用仍需满足其自身的硬件与系统要求。 |
 
 日常无需安装器、管理员权限、.NET SDK、Xcode、Node.js 或 Python。界面目前为中文。使用代理时需要已有的无认证 HTTP / Mixed 入口，本项目不提供代理服务器；Windows 直连启动不依赖此入口。
 
@@ -44,7 +46,7 @@ Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公�
 | --- | --- |
 | ![Windows 原生面板](docs/images/windows/panel.jpg) | ![macOS 原生面板](docs/images/macos/panel.png) |
 
-图片使用隔离示例数据对实际原生控件离屏渲染，属于界面预览，不是桌面截图，也不证明真实代理流量。设置与诊断窗口见各平台指南。
+图片使用隔离示例数据。设置与诊断窗口见各平台指南。
 
 ## 从源码构建
 

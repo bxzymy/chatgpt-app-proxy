@@ -24,7 +24,9 @@ else
   printf 'No Apple Silicon executable slice was found.\n' >&2
   exit 1
 fi
-/usr/bin/lipo "$bundle/Contents/MacOS/$executable" -verify_arch "$apple_arch" x86_64
+# Verify each slice separately: some macOS lipo versions reject multiple -verify_arch arguments.
+/usr/bin/lipo "$bundle/Contents/MacOS/$executable" -verify_arch "$apple_arch"
+/usr/bin/lipo "$bundle/Contents/MacOS/$executable" -verify_arch x86_64
 name="AppProxy-$version-macOS-universal"
 archive="$output/$name.zip"
 [[ ! -e $archive ]] || { printf 'Refusing to overwrite an existing release: %s\n' "$archive" >&2; exit 1; }
@@ -48,6 +50,7 @@ printf '{"version":"%s","platform":"macOS","architecture":"%s","sourceCommit":"%
 /usr/bin/ditto -x -k "$archive" "$stage/extracted"
 extracted="$stage/extracted/$name/App Proxy.app"
 /usr/bin/codesign --verify --deep --strict "$extracted"
-/usr/bin/lipo "$extracted/Contents/MacOS/$executable" -verify_arch "$apple_arch" x86_64
+/usr/bin/lipo "$extracted/Contents/MacOS/$executable" -verify_arch "$apple_arch"
+/usr/bin/lipo "$extracted/Contents/MacOS/$executable" -verify_arch x86_64
 [[ -f "$stage/extracted/$name/README.zh-CN.md" && -f "$stage/extracted/$name/LICENSE" ]]
 printf 'Packaged and verified: %s\n' "$archive"

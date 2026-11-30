@@ -6,7 +6,7 @@
 
 - 产品从 **ChatGPT App Proxy Launcher** 逐步演进为 **Selective App Proxy Manager**：让用户按应用选择网络连接策略，操作简单、行为可靠、结果可解释。
 - 核心原则：**显式代理优先、默认直连、无 TUN 依赖、可验证**。
-- Windows **1.2.0** 已实现轻量应用库、条目编辑、逐应用直连/代理策略，以及 ChatGPT 和 Claude Code 两款默认桌面 App 的启动、显示与正常重启；macOS 保留 ChatGPT 专用菜单栏助手。当前行为见 [Windows 指南](docs/windows.zh-CN.md)。
+- Windows **1.2.0** 已实现轻量应用库、条目编辑、逐应用直连/代理策略，以及 ChatGPT 和 Claude Code 两款默认桌面 App 的启动、显示与正常重启；macOS 保留已有菜单栏实现和远端 1.1 引入的逐应用配置，Windows 新 UI 与启动适配器不直接套用于 macOS。当前行为见 [Windows 指南](docs/windows.zh-CN.md) 和 [macOS 指南](docs/macos.zh-CN.md)。
 - 用户已选定“轻量应用列表 + 托盘入口”，并于 2026-11-30 要求整体外观直接参照其提供的 Claude Code 桌面截图：浅灰侧栏、白色主区、单色线条图标、灰色选中项和底部圆角操作条。保持现有 WinForms 技术、单文件分发、旧配置目录与启动脚本参数兼容；不要把 Windows 的新能力描述为 macOS 已支持。
 - 原始候选方向见 [Windows UI 调研](docs/plans/2026-11-28-selective-app-proxy-manager-ui-research.md)，实现与验证记录见 [1.2 计划](docs/plans/2026-11-28-windows-v1.2-implementation.md)。模拟与本地 UI 验证不等于真实应用网络验收。
 

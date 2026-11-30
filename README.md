@@ -2,9 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Windows 1.2 offers a lightweight editable application library and tray shortcuts. New libraries contain ChatGPT and Claude Code, both direct; configure explicit proxy policy per app without broadly scanning installed software. macOS retains its existing ChatGPT-specific menu bar assistant.
+Windows 1.2 offers a lightweight editable application library and tray shortcuts. New libraries contain ChatGPT and Claude Code, both direct; configure explicit proxy policy per app without broadly scanning installed software. macOS retains its existing menu bar implementation and the per-application settings introduced in version 1.1.
 
 Principles: **explicit proxy first, direct by default, no TUN dependency, verifiable status**. ChatGPT and Claude Code are default desktop apps with launch, show, and normal restart actions; generic EXEs use the appropriate adapter.
+
+On macOS, version 1.1 adds independent proxy settings for multiple applications: ChatGPT, experimental Claude, compatible Electron/Chromium apps, and environment-only launches. Use **Add application** in the menu bar panel; see the [macOS guide](docs/macos.md) for compatibility limits.
 
 ## Download
 
@@ -34,7 +36,7 @@ Closing the window leaves the manager in the tray; quitting leaves applications 
 | Platform | Assistant requirements |
 | --- | --- |
 | Windows | Windows 10 1903+ / Windows 11, .NET Framework 4.8+ and Windows PowerShell 5.1 (included); install target applications separately. |
-| macOS | macOS 13+ for the assistant, a compatible installed official ChatGPT.app. The assistant bundle includes Apple Silicon and Intel executable slices; ChatGPT's own hardware/OS requirements still apply. |
+| macOS | macOS 13+ for the assistant and a compatible installed `.app`. The assistant bundle includes Apple Silicon and Intel executable slices; each target application's own hardware/OS requirements still apply. |
 
 Daily use does not require an installer, administrator access, a .NET SDK, Xcode, Node.js, or Python. Labels are Chinese. Proxy mode needs an existing unauthenticated HTTP/Mixed listener; Windows direct launches do not. This project does not supply proxy servers.
 
@@ -44,7 +46,7 @@ Daily use does not require an installer, administrator access, a .NET SDK, Xcode
 | --- | --- |
 | ![Native Windows panel](docs/images/windows/panel.jpg) | ![Native macOS panel](docs/images/macos/panel.png) |
 
-These previews render the actual native controls offscreen using isolated example data. They are not desktop screenshots or evidence of real proxy routing. Settings and diagnostics previews are in the platform guides.
+Previews use isolated example data. Settings and diagnostics previews are in the platform guides.
 
 ## Build from source
 

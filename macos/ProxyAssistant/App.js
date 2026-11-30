@@ -52,6 +52,24 @@ function apAlert(title, message, confirm) {
     $.NSApplication.sharedApplication.activateIgnoringOtherApps(true);
     return Number(alert.runModal) === Number($.NSAlertFirstButtonReturn);
 }
+function apCaptureView(view, path) {
+    var appearance = $.NSAppearance.appearanceNamed($.NSAppearanceNameAqua);
+    view.appearance = appearance;
+    $.NSAppearance.setCurrentAppearance(appearance);
+    var backdrop = $.NSBox.alloc.initWithFrame(view.bounds);
+    backdrop.boxType = $.NSBoxCustom;
+    backdrop.borderType = $.NSNoBorder;
+    backdrop.fillColor = $.NSColor.windowBackgroundColor;
+    backdrop.transparent = false;
+    view.addSubviewPositionedRelativeTo(backdrop, $.NSWindowBelow, view.subviews.objectAtIndex(0));
+    try {
+        view.layoutSubtreeIfNeeded;
+        var bitmap = view.bitmapImageRepForCachingDisplayInRect(view.bounds);
+        view.cacheDisplayInRectToBitmapImageRep(view.bounds, bitmap);
+        var data = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+        if (!data.writeToFileAtomically(path, true)) { throw new Error('Could not write preview: ' + path); }
+    } finally { backdrop.removeFromSuperview; }
+}
 function apActionClass() {
     if (AppProxyActionsClass) { return AppProxyActionsClass; }
     var methods = {};
@@ -60,8 +78,10 @@ function apActionClass() {
         showSettings: 'showSettings', showDiagnostics: 'showDiagnostics', quitAssistant: 'quitAssistant',
         restartTarget: 'restartTarget', quitTarget: 'quitTarget', chooseApplication: 'chooseApplication',
         saveSettings: 'saveSettings', cancelSettings: 'cancelSettings', runDiagnostic: 'runDiagnostic',
+        showPreferences: 'showPreferences', savePreferences: 'savePreferences', cancelPreferences: 'cancelPreferences',
         copyDiagnostics: 'copyDiagnostics', refreshLogs: 'refreshLogs', openConfigurationFolder: 'openConfigurationFolder',
-        selectApplication: 'selectApplication', permissionSettings: 'permissionSettings',
+        selectApplication: 'selectApplication', addApplication: 'addApplication', removeApplication: 'removeApplication',
+        selectAdapter: 'selectAdapter', permissionSettings: 'permissionSettings',
         pulse: 'pulse', workspaceChanged: 'workspaceChanged'
     };
     Object.keys(callbacks).forEach(function (selector) {
@@ -92,16 +112,18 @@ function AppProxyAssistant(directory, preview) {
     this.busy = {};
     this.waiting = [];
     this.lastError = '';
-    this.lastDiagnostic = '';
+    this.diagnosticResults = {};
+    this.diagnosticPending = {};
     this.lastHealthCheck = 0;
     this.lastRefresh = 0;
     this.globalMonitor = null;
     this.localMonitor = null;
     this.lastShortcut = 0;
     this.settings = null;
+    this.preferences = null;
     this.diagnostics = null;
     this.buildPanel();
-    this.store.log('assistant-started', { version: '1.0.0', preview: this.preview, configReadable: !this.store.configError });
+    this.store.log('assistant-started', { version: ProxyAssistantCore.VERSION, preview: this.preview, configReadable: !this.store.configError });
 }
 AppProxyAssistant.prototype.currentApplication = function () { return this.config.applications[this.currentIndex] || this.config.applications[0]; };
 AppProxyAssistant.prototype.running = function (app) { return this.platform.runningApplications(app.bundlePath); };
@@ -116,15 +138,18 @@ AppProxyAssistant.prototype.buildPanel = function () {
     var title = apLabel('应用代理助手', 20, 312, 300, 23, 16, false);
     title.font = $.NSFont.systemFontOfSizeWeight(16, 0.3);
     view.addSubview(title);
+    view.addSubview(apButton('助手设置', 'showPreferences:', 279, 311, 90, 26, this.actions));
     this.subtitle = apLabel('为应用单独保存代理', 20, 289, 340, 18, 12, true);
     view.addSubview(this.subtitle);
-    this.appChooser = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(20, 283, 270, 28), false);
+    this.appChooser = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(20, 283, 240, 28), false);
     this.appChooser.addItemsWithTitles($(this.config.applications.map(function (app) { return app.name; })));
+    this.appChooser.enabled = this.config.applications.length > 0;
     this.appChooser.target = this.actions;
     this.appChooser.action = 'selectApplication:';
-    this.appChooser.hidden = this.config.applications.length < 2;
-    this.subtitle.hidden = this.config.applications.length > 1;
+    this.subtitle.hidden = true;
     view.addSubview(this.appChooser);
+    this.addButton = apButton('添加应用…', 'addApplication:', 267, 283, 101, 28, this.actions);
+    view.addSubview(this.addButton);
     apSeparator(view, 276, 384);
     this.appIcon = $.NSImageView.alloc.initWithFrame($.NSMakeRect(20, 219, 42, 42));
     this.appIcon.imageScaling = $.NSImageScaleProportionallyUpOrDown;
@@ -147,10 +172,11 @@ AppProxyAssistant.prototype.buildPanel = function () {
     this.healthLabel = apLabel('代理入口 · 尚未检查', 20, 78, 342, 20, 12, true);
     view.addSubview(this.healthLabel);
     apSeparator(view, 62, 384);
-    view.addSubview(apButton('代理配置', 'showSettings:', 15, 18, 100, 28, this.actions));
+    this.settingsButton = apButton('代理配置', 'showSettings:', 15, 18, 100, 28, this.actions);
+    view.addSubview(this.settingsButton);
     view.addSubview(apButton('诊断与日志', 'showDiagnostics:', 120, 18, 116, 28, this.actions));
     var quit = apButton('退出助手', 'quitAssistant:', 275, 18, 94, 28, this.actions);
-    quit.toolTip = '仅退出助手，已启动的 ChatGPT 会继续运行';
+    quit.toolTip = '仅退出助手，已启动的应用会继续运行';
     view.addSubview(quit);
     var controller = $.NSViewController.alloc.init;
     controller.view = view;
@@ -196,6 +222,22 @@ AppProxyAssistant.prototype.showPanel = function () {
 };
 AppProxyAssistant.prototype.refresh = function () {
     var app = this.currentApplication();
+    this.addButton.enabled = !this.store.configError && this.config.applications.length < 32;
+    this.settingsButton.enabled = !this.store.configError;
+    if (!app) {
+        this.appName.stringValue = '尚未添加应用';
+        this.appIcon.image = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription('app.dashed', '添加应用');
+        this.appStatus.stringValue = '点击“添加应用”开始配置';
+        this.proxySummary.stringValue = '';
+        this.stateDetail.stringValue = '每个应用可使用不同的 HTTP／Mixed 代理入口';
+        this.primaryButton.title = '添加应用…';
+        this.primaryButton.enabled = !this.store.configError;
+        this.moreButton.enabled = false;
+        this.healthLabel.stringValue = '代理入口 · 尚未配置';
+        this.statusItem.button.toolTip = '应用代理助手：尚未添加应用';
+        this.lastRefresh = Date.now();
+        return;
+    }
     var proxy = ProxyAssistantCore.getProxy(this.config, app);
     var state = this.stateFor(app);
     var busy = this.busy[app.id];
@@ -207,7 +249,7 @@ AppProxyAssistant.prototype.refresh = function () {
     this.proxySummary.toolTip = ProxyAssistantCore.proxyURL(proxy);
     this.stateDetail.stringValue = this.store.configError ? '配置无法读取，原文件已保留。请打开诊断查看详情。' : state.detail;
     this.primaryButton.title = state.action;
-    this.primaryButton.enabled = !busy && state.kind !== 'unsupported' && !this.store.configError;
+    this.primaryButton.enabled = !busy && !this.store.configError;
     this.moreButton.enabled = !busy;
     var health = this.health[proxy.id];
     this.healthLabel.stringValue = !health ? '代理入口 · 尚未检查' : health.pending ? '代理入口 · 正在检查…' : health.ok ? '代理入口 · TCP 可连接' : '代理入口 · 连接失败';
@@ -215,7 +257,16 @@ AppProxyAssistant.prototype.refresh = function () {
     this.statusItem.button.toolTip = app.name + '：' + (busy || state.title) + '\n' + String(this.healthLabel.stringValue.js);
     this.lastRefresh = Date.now();
 };
-AppProxyAssistant.prototype.selectApplication = function () { this.currentIndex = Number(this.appChooser.indexOfSelectedItem); this.refresh(); };
+AppProxyAssistant.prototype.reloadApplications = function (selectedId) {
+    this.appChooser.removeAllItems;
+    this.appChooser.addItemsWithTitles($(this.config.applications.map(function (app) { return app.name; })));
+    this.currentIndex = Math.max(0, this.config.applications.map(function (app) { return app.id; }).indexOf(selectedId));
+    if (this.config.applications.length) { this.appChooser.selectItemAtIndex(this.currentIndex); }
+    this.appChooser.enabled = this.config.applications.length > 0;
+    this.refresh();
+    this.refreshLogs();
+};
+AppProxyAssistant.prototype.selectApplication = function () { this.currentIndex = Number(this.appChooser.indexOfSelectedItem); this.refresh(); this.refreshLogs(); this.checkHealth(); };
 AppProxyAssistant.prototype.workspaceChanged = function () { this.refresh(); };
 AppProxyAssistant.prototype.pulse = function () {
     this.runner.poll();
@@ -253,7 +304,8 @@ AppProxyAssistant.prototype.reportError = function (title, error) {
 };
 AppProxyAssistant.prototype.primaryAction = function () {
     var app = this.currentApplication();
-    if (this.stateFor(app).kind === 'missing') { this.showSettings(); return; }
+    if (!app) { this.addApplication(); return; }
+    if (['missing', 'incompatible', 'unsupported'].indexOf(this.stateFor(app).kind) !== -1) { this.showSettings(); return; }
     this.startApplication(app, false);
 };
 AppProxyAssistant.prototype.startApplication = function (app, restart) {
@@ -310,18 +362,20 @@ AppProxyAssistant.prototype.openApplication = function (app, plan, previousPID) 
             if (running.length) {
                 var process = running[0];
                 if (process.pid === previousPID) { delete self.busy[app.id]; self.refresh(); return true; }
-                self.runner.verifyArguments(process.pid, plan.environment.HTTPS_PROXY, function (verified) {
+                function recordLaunch(verified) {
                     delete self.busy[app.id];
                     if (verified && self.running(app).some(function (item) { return item.pid === process.pid && item.launchTime === process.launchTime; })) {
-                        self.receipts[app.id] = { pid: process.pid, launchTime: process.launchTime, bundlePath: app.bundlePath, signature: plan.signature };
+                        self.receipts[app.id] = { pid: process.pid, launchTime: process.launchTime, bundlePath: app.bundlePath, signature: plan.signature, verification: plan.verification };
                         self.store.saveReceipts(self.receipts);
-                        self.store.log('application-started', { app: app.id, pid: process.pid, proxy: plan.environment.HTTPS_PROXY });
+                        self.store.log('application-started', { app: app.id, pid: process.pid, proxy: plan.environment.HTTPS_PROXY, verification: plan.verification });
                     } else {
                         self.store.log('launch-arguments-unconfirmed', { app: app.id, pid: process.pid });
                         self.lastError = '应用已打开，但未能确认启动参数。请检查代理客户端的实际连接。';
                     }
                     self.refresh();
-                });
+                }
+                if (plan.verification === 'arguments') { self.runner.verifyArguments(process.pid, plan.environment.HTTPS_PROXY, recordLaunch); }
+                else { recordLaunch(true); }
                 return true;
             }
             if (Date.now() > deadline) { delete self.busy[app.id]; self.reportError('没有检测到应用', app.name + ' 启动后没有保持运行，请查看诊断日志。'); return true; }
@@ -331,11 +385,13 @@ AppProxyAssistant.prototype.openApplication = function (app, plan, previousPID) 
 };
 AppProxyAssistant.prototype.restartTarget = function () {
     var app = this.currentApplication();
+    if (!app) { return; }
     if (this.running(app).length && !apAlert('重启 ' + app.name + ' 并应用代理？', '会先请求应用正常退出，再使用已保存的代理配置重新打开。请先完成需要保留的操作。', '正常退出并重启')) { return; }
     this.startApplication(app, true);
 };
 AppProxyAssistant.prototype.quitTarget = function () {
     var app = this.currentApplication();
+    if (!app) { return; }
     var current = this.running(app);
     if (!current.length) { return; }
     if (!apAlert('正常退出 ' + app.name + '？', '助手不会自动重新启动它。', '退出应用')) { return; }
@@ -344,13 +400,15 @@ AppProxyAssistant.prototype.quitTarget = function () {
     this.refresh();
 };
 AppProxyAssistant.prototype.moreActions = function () {
+    if (!this.currentApplication()) { return; }
     var menu = $.NSMenu.alloc.initWithTitle('应用操作');
     var running = this.running(this.currentApplication()).length > 0;
     [
         ['重启并应用代理…', 'restartTarget:', true],
         ['正常退出应用…', 'quitTarget:', running],
         ['查看诊断与日志', 'showDiagnostics:', true],
-        ['打开配置目录', 'openConfigurationFolder:', true]
+        ['打开配置目录', 'openConfigurationFolder:', true],
+        ['移除此应用配置…', 'removeApplication:', !this.store.configError]
     ].forEach(function (entry) {
         var item = $.NSMenuItem.alloc.initWithTitleActionKeyEquivalent(entry[0], entry[1], '');
         item.target = this.actions;
@@ -362,97 +420,175 @@ AppProxyAssistant.prototype.moreActions = function () {
     this.actionMenu = menu;
 };
 
-AppProxyAssistant.prototype.showSettings = function () {
+AppProxyAssistant.prototype.addApplication = function () { this.showSettings(true); };
+AppProxyAssistant.prototype.showSettings = function (adding) {
     this.popover.performClose(null);
     if (this.settings) { this.settings.window.close; }
-    var app = this.currentApplication();
-    var proxy = ProxyAssistantCore.getProxy(this.config, app);
-    var window = apWindow(app.name + ' 的代理配置', 550, 475);
+    var app = adding === true ? null : this.currentApplication();
+    var proxy = app ? ProxyAssistantCore.getProxy(this.config, app) : { name: '本地代理', scheme: 'http', host: '127.0.0.1', port: 7890 };
+    var window = apWindow(app ? app.name + ' 的代理配置' : '添加应用', 600, 590);
     var view = window.contentView;
-    view.addSubview(apLabel('应用', 24, 434, 480, 20, 13, false));
-    var path = apField(app.bundlePath, 24, 398, 397);
+    view.addSubview(apLabel('应用名称', 24, 549, 552, 20, 13, false));
+    var applicationName = apField(app ? app.name : '', 24, 517, 552);
+    view.addSubview(applicationName);
+    view.addSubview(apLabel('应用路径', 24, 482, 552, 20, 13, false));
+    var path = apField(app ? app.bundlePath : '', 24, 452, 440);
     view.addSubview(path);
-    view.addSubview(apButton('选择…', 'chooseApplication:', 430, 397, 96, 28, this.actions));
-    view.addSubview(apLabel('代理名称', 24, 365, 480, 20, 13, false));
-    var name = apField(proxy.name, 24, 333, 502);
+    view.addSubview(apButton('选择…', 'chooseApplication:', 473, 451, 104, 28, this.actions));
+    view.addSubview(apLabel('启动方式', 24, 418, 552, 20, 13, false));
+    var adapterIds = Object.keys(ProxyAssistantCore.ADAPTERS);
+    var adapter = $.NSPopUpButton.alloc.initWithFramePullsDown($.NSMakeRect(24, 388, 552, 28), false);
+    adapter.addItemsWithTitles($(adapterIds.map(function (id) { return ProxyAssistantCore.ADAPTERS[id].name; })));
+    var selected = app ? adapterIds.indexOf(app.adapter) : adapterIds.indexOf('environment');
+    adapter.selectItemAtIndex(selected < 0 ? adapterIds.indexOf('environment') : selected);
+    adapter.target = this.actions;
+    adapter.action = 'selectAdapter:';
+    view.addSubview(adapter);
+    var compatibility = apLabel('', 24, 343, 552, 38, 12, true);
+    view.addSubview(compatibility);
+    view.addSubview(apLabel('代理名称', 24, 312, 552, 20, 13, false));
+    var name = apField(proxy.name, 24, 282, 552);
     view.addSubview(name);
-    view.addSubview(apLabel('HTTP／Mixed 代理地址', 24, 299, 480, 20, 13, false));
-    var address = apField(ProxyAssistantCore.proxyURL(proxy), 24, 268, 502);
+    view.addSubview(apLabel('HTTP／Mixed 代理地址', 24, 247, 552, 20, 13, false));
+    var address = apField(ProxyAssistantCore.proxyURL(proxy), 24, 217, 552);
     view.addSubview(address);
-    view.addSubview(apLabel('例如 http://127.0.0.1:7890；修改后需要重启应用。', 24, 240, 502, 20, 12, true));
-    apSeparator(view, 225, 550);
-    var autoLaunch = apCheckbox('助手启动时自动打开 ' + app.name, null, 24, 188, 500, null);
-    autoLaunch.state = app.autoLaunch ? 1 : 0;
+    view.addSubview(apLabel('HTTPS 测试地址', 24, 183, 552, 20, 13, false));
+    var testURL = apField(app && ProxyAssistantCore.supportsAdapter(app.adapter) ? ProxyAssistantCore.testURLFor(app) : 'https://example.com', 24, 153, 552);
+    view.addSubview(testURL);
+    view.addSubview(apLabel('测试仅检查该代理到此地址的通道；修改代理或启动方式后需重启应用。', 24, 124, 552, 24, 11, true));
+    apSeparator(view, 117, 600);
+    var autoLaunch = apCheckbox('助手启动时自动打开此应用', null, 24, 84, 552, null);
+    autoLaunch.state = app && app.autoLaunch ? 1 : 0;
     view.addSubview(autoLaunch);
-    var login = apCheckbox('登录后启动助手', null, 24, 156, 500, null);
-    login.state = this.config.preferences.launchAtLogin ? 1 : 0;
-    view.addSubview(login);
-    var hotkey = apCheckbox('全局快捷键  ⌃⌥⌘P', null, 24, 124, 500, null);
-    hotkey.state = this.config.preferences.globalShortcut ? 1 : 0;
-    view.addSubview(hotkey);
-    var permission = this.platform.accessibilityTrusted(false);
-    var permissionLabel = apLabel(permission ? '快捷键权限已就绪' : '全局快捷键需辅助功能授权；仅识别此组合，不记录按键。', 43, 93, 485, 24, 11, true);
-    view.addSubview(permissionLabel);
-    var loginState = this.platform.loginStatus();
-    view.addSubview(apLabel(loginState === 1 ? '登录项已启用' : loginState === 2 ? '登录项等待系统允许，可在“登录项与扩展”中开启' : '登录项未启用', 24, 65, 500, 20, 11, true));
-    apSeparator(view, 54, 550);
-    view.addSubview(apButton('取消', 'cancelSettings:', 335, 13, 88, 28, this.actions));
-    var save = apButton('保存配置', 'saveSettings:', 431, 13, 100, 28, this.actions);
+    apSeparator(view, 54, 600);
+    view.addSubview(apButton('取消', 'cancelSettings:', 382, 13, 88, 28, this.actions));
+    var save = apButton(app ? '保存配置' : '添加应用', 'saveSettings:', 478, 13, 100, 28, this.actions);
     save.keyEquivalent = '\r';
     save.enabled = !this.store.configError;
     view.addSubview(save);
-    this.settings = { window: window, appId: app.id, path: path, name: name, address: address, autoLaunch: autoLaunch, login: login, hotkey: hotkey, permission: permissionLabel };
+    this.settings = { window: window, appId: app ? app.id : null, applicationName: applicationName, path: path, adapter: adapter, adapterIds: adapterIds, compatibility: compatibility, testURL: testURL, name: name, address: address, autoLaunch: autoLaunch };
+    this.selectAdapter(false);
     if (!this.preview) { $.NSApplication.sharedApplication.activateIgnoringOtherApps(true); window.makeKeyAndOrderFront(null); }
 };
-AppProxyAssistant.prototype.cancelSettings = function () { if (this.settings) { this.settings.window.close; } };
+AppProxyAssistant.prototype.selectAdapter = function (updateTestURL) {
+    if (!this.settings) { return; }
+    var fields = this.settings;
+    var adapter = ProxyAssistantCore.ADAPTERS[fields.adapterIds[Number(fields.adapter.indexOfSelectedItem)]];
+    fields.compatibility.stringValue = adapter.description;
+    var currentURL = fields.testURL.stringValue.js;
+    if (updateTestURL !== false && Object.keys(ProxyAssistantCore.ADAPTERS).some(function (id) { return currentURL === ProxyAssistantCore.ADAPTERS[id].testURL; })) { fields.testURL.stringValue = adapter.testURL; }
+};
+AppProxyAssistant.prototype.cancelSettings = function () { if (this.settings) { this.settings.window.close; this.settings = null; } };
 AppProxyAssistant.prototype.chooseApplication = function () {
+    if (!this.settings) { return; }
     var chooser = $.NSOpenPanel.openPanel;
-    chooser.title = '选择 ChatGPT.app';
-    chooser.message = '选择已安装的官方 ChatGPT 应用。';
+    chooser.title = '选择需要单独配置代理的应用';
+    chooser.message = '选择已安装的 .app；将根据应用类型建议启动方式。';
     chooser.allowedFileTypes = $(['app']);
     chooser.canChooseFiles = true;
     chooser.canChooseDirectories = false;
     chooser.allowsMultipleSelection = false;
     chooser.directoryURL = $.NSURL.fileURLWithPath('/Applications');
-    if (Number(chooser.runModal) === Number($.NSModalResponseOK)) {
-        var path = this.platform.canonical(chooser.URL.path.js);
-        var info = this.platform.metadata(path);
-        if (!info.exists || info.executable !== 'ChatGPT') { apAlert('请选择 ChatGPT.app', '首版适配 ChatGPT；Claude 等应用会在后续版本单独适配。'); return; }
-        this.settings.path.stringValue = path;
-    }
+    if (Number(chooser.runModal) === Number($.NSModalResponseOK)) { this.useApplicationPath(chooser.URL.path.js); }
+};
+AppProxyAssistant.prototype.useApplicationPath = function (path) {
+    var fields = this.settings;
+    path = this.platform.canonical(ProxyAssistantCore.validateBundlePath(path));
+    var info = this.platform.metadata(path);
+    if (!info.exists) { throw new Error('找不到有效的 .app 应用'); }
+    if (info.bundleIdentifier === 'local.appproxy.assistant') { throw new Error('不能把助手自身添加为目标应用'); }
+    fields.path.stringValue = path;
+    fields.applicationName.stringValue = info.name || path.split('/').pop().replace(/\.app$/i, '');
+    fields.adapter.selectItemAtIndex(fields.adapterIds.indexOf(ProxyAssistantCore.suggestedAdapter(info)));
+    this.selectAdapter();
 };
 AppProxyAssistant.prototype.saveSettings = function () {
     if (!this.settings) { return; }
     var fields = this.settings;
-    var config = ProxyAssistantCore.updateApplicationProxy(this.config, fields.appId, fields.name.stringValue.js, fields.address.stringValue.js);
-    var app = config.applications.filter(function (item) { return item.id === fields.appId; })[0];
-    if (this.busy[app.id]) { apAlert('操作正在进行', '请等待当前启动或重启操作完成，再修改配置。'); return; }
-    app.bundlePath = this.platform.canonical(ProxyAssistantCore.validateBundlePath(fields.path.stringValue.js));
-    var info = this.platform.metadata(app.bundlePath);
-    if (!info.exists || info.executable !== 'ChatGPT') { throw new Error('找不到有效的 ChatGPT.app，请重新选择应用。'); }
+    if (fields.appId && this.busy[fields.appId]) { apAlert('操作正在进行', '请等待当前启动或重启操作完成，再修改配置。'); return; }
+    var path = this.platform.canonical(ProxyAssistantCore.validateBundlePath(fields.path.stringValue.js));
+    var info = this.platform.metadata(path);
+    // Canonicalize existing paths and hydrate bundle identities before checking duplicates.
+    var base = ProxyAssistantCore.copy(this.config);
+    base.applications.forEach(function (item) {
+        item.bundlePath = ProxyAssistantPlatform.canonical(item.bundlePath);
+        var metadata = ProxyAssistantPlatform.metadata(item.bundlePath);
+        if (!item.bundleIdentifier && metadata.bundleIdentifier) { item.bundleIdentifier = metadata.bundleIdentifier; }
+    });
+    var config = ProxyAssistantCore.saveApplication(base, fields.appId, {
+        name: fields.applicationName.stringValue.js, bundlePath: path,
+        adapter: fields.adapterIds[Number(fields.adapter.indexOfSelectedItem)], testURL: fields.testURL.stringValue.js,
+        proxyName: fields.name.stringValue.js, proxyAddress: fields.address.stringValue.js, autoLaunch: Number(fields.autoLaunch.state) === 1
+    }, info);
+    var app = fields.appId ? config.applications.filter(function (item) { return item.id === fields.appId; })[0] : config.applications[config.applications.length - 1];
     var proxy = ProxyAssistantCore.getProxy(config, app);
-    app.autoLaunch = Number(fields.autoLaunch.state) === 1;
-    var loginWanted = Number(fields.login.state) === 1;
-    var hotkeyWanted = Number(fields.hotkey.state) === 1;
-    config.preferences.launchAtLogin = loginWanted;
-    config.preferences.globalShortcut = hotkeyWanted;
-    ProxyAssistantCore.validateConfiguration(config);
-    ProxyAssistantCore.launchPlan(app, proxy, info);
-    var loginChanged = loginWanted !== this.config.preferences.launchAtLogin;
+    this.config = this.store.save(config);
+    this.store.log('configuration-saved', { app: app.id, adapter: app.adapter, proxy: ProxyAssistantCore.proxyURL(proxy) });
+    fields.window.close;
+    this.settings = null;
+    delete this.diagnosticResults[app.id];
+    this.health = {};
+    this.lastHealthCheck = 0;
+    this.reloadApplications(app.id);
+};
+AppProxyAssistant.prototype.removeApplication = function () {
+    var app = this.currentApplication();
+    if (!app || this.busy[app.id]) { return; }
+    if (!apAlert('移除 ' + app.name + ' 的配置？', '只移除助手中的配置，不会删除或退出应用。', '移除配置')) { return; }
+    this.config = this.store.save(ProxyAssistantCore.removeApplication(this.config, app.id));
+    delete this.receipts[app.id];
+    this.store.saveReceipts(this.receipts);
+    delete this.diagnosticResults[app.id];
+    if (this.settings && this.settings.appId === app.id) { this.cancelSettings(); }
+    this.store.log('application-removed', { app: app.id });
+    this.health = {};
+    this.reloadApplications();
+};
+AppProxyAssistant.prototype.showPreferences = function () {
+    this.popover.performClose(null);
+    if (this.preferences) { this.preferences.window.close; }
+    var window = apWindow('助手设置', 510, 245);
+    var view = window.contentView;
+    view.addSubview(apLabel('以下设置对所有应用生效', 24, 208, 462, 20, 13, false));
+    var login = apCheckbox('登录后启动助手', null, 24, 172, 462, null);
+    login.state = this.config.preferences.launchAtLogin ? 1 : 0;
+    view.addSubview(login);
+    var hotkey = apCheckbox('全局快捷键  ⌃⌥⌘P', null, 24, 140, 462, null);
+    hotkey.state = this.config.preferences.globalShortcut ? 1 : 0;
+    view.addSubview(hotkey);
+    view.addSubview(apLabel(this.platform.accessibilityTrusted(false) ? '快捷键权限已就绪' : '快捷键需辅助功能授权；仅识别此组合，不记录按键。', 43, 109, 440, 24, 11, true));
+    var status = this.platform.loginStatus();
+    view.addSubview(apLabel(status === 1 ? '登录项已启用' : status === 2 ? '登录项等待系统允许，可在“登录项与扩展”中开启' : '登录项未启用', 24, 75, 462, 24, 11, true));
+    apSeparator(view, 54, 510);
+    view.addSubview(apButton('取消', 'cancelPreferences:', 290, 13, 90, 28, this.actions));
+    var save = apButton('保存设置', 'savePreferences:', 386, 13, 104, 28, this.actions);
+    save.keyEquivalent = '\r';
+    save.enabled = !this.store.configError;
+    view.addSubview(save);
+    this.preferences = { window: window, login: login, hotkey: hotkey };
+    if (!this.preview) { $.NSApplication.sharedApplication.activateIgnoringOtherApps(true); window.makeKeyAndOrderFront(null); }
+};
+AppProxyAssistant.prototype.cancelPreferences = function () { if (this.preferences) { this.preferences.window.close; this.preferences = null; } };
+AppProxyAssistant.prototype.savePreferences = function () {
+    if (!this.preferences) { return; }
+    var config = ProxyAssistantCore.copy(this.config);
+    var loginWanted = Number(this.preferences.login.state) === 1;
+    var hotkeyWanted = Number(this.preferences.hotkey.state) === 1;
     var previousLogin = this.config.preferences.launchAtLogin;
+    var loginChanged = loginWanted !== previousLogin;
+    config.preferences = { launchAtLogin: loginWanted, globalShortcut: hotkeyWanted };
+    ProxyAssistantCore.validateConfiguration(config);
     try {
         if (loginChanged) { this.platform.setLogin(loginWanted); }
         this.config = this.store.save(config);
     } catch (error) {
-        if (loginChanged) { try { this.platform.setLogin(previousLogin); } catch (_) { /* The system settings remain visible for recovery. */ } }
+        if (loginChanged) { try { this.platform.setLogin(previousLogin); } catch (_) {} }
         throw error;
     }
-    this.store.log('configuration-saved', { app: app.id, proxy: ProxyAssistantCore.proxyURL(proxy) });
-    fields.window.close;
+    this.cancelPreferences();
     this.installShortcut();
     if (hotkeyWanted && !this.platform.accessibilityTrusted(false)) { this.platform.accessibilityTrusted(true); }
-    this.health = {};
-    this.lastHealthCheck = 0;
+    this.store.log('preferences-saved', config.preferences);
     this.refresh();
     if (this.platform.loginStatus() === 2 && loginWanted) { apAlert('登录项等待允许', '请在系统设置 → 通用 → 登录项与扩展中允许“应用代理助手”。'); }
 };
@@ -475,15 +611,19 @@ AppProxyAssistant.prototype.installShortcut = function () {
 
 AppProxyAssistant.prototype.diagnosticSummary = function () {
     var app = this.currentApplication();
+    if (!app) { return '应用代理助手 ' + ProxyAssistantCore.VERSION + '\n尚未添加应用。请从菜单栏面板添加应用后运行诊断。\n配置：' + (this.store.configError || '可读取'); }
     var info = this.platform.metadata(app.bundlePath);
     var proxy = ProxyAssistantCore.getProxy(this.config, app);
+    var result = this.diagnosticResults[app.id];
     return [
-        '应用代理助手 1.0.0', '时间：' + new Date().toISOString(),
+        '应用代理助手 ' + ProxyAssistantCore.VERSION, '时间：' + new Date().toISOString(),
         '系统：' + this.platform.string($.NSProcessInfo.processInfo.operatingSystemVersionString),
         '应用：' + app.name + ' ' + (info.version || '未找到'), '路径：' + app.bundlePath,
         '代理：' + ProxyAssistantCore.proxyURL(proxy), '状态：' + this.stateFor(app).title,
+        '启动方式：' + (ProxyAssistantCore.supportsAdapter(app.adapter) ? ProxyAssistantCore.adapterFor(app).name : app.adapter),
+        '测试地址：' + (ProxyAssistantCore.supportsAdapter(app.adapter) ? ProxyAssistantCore.testURLFor(app) : '请先选择启动方式'),
         '配置：' + (this.store.configError || '可读取'),
-        '最近错误：' + (this.lastError || '无'), 'HTTPS 测试：' + (this.lastDiagnostic || '尚未执行'),
+        '最近错误：' + (this.lastError || '无'), '此应用 HTTPS 测试：' + (result || '尚未执行'),
         '', '入口检查与 HTTPS 测试不能证明应用的全部流量已走代理。',
         '请在 Clash／Mihomo 的连接记录中核对常用功能。', '', '—— 助手日志（不含对话内容）——', this.store.tail()
     ].join('\n');
@@ -522,7 +662,15 @@ AppProxyAssistant.prototype.showDiagnostics = function () {
     this.refreshLogs();
     if (!this.preview) { $.NSApplication.sharedApplication.activateIgnoringOtherApps(true); this.diagnostics.window.makeKeyAndOrderFront(null); }
 };
-AppProxyAssistant.prototype.refreshLogs = function () { if (this.diagnostics) { this.diagnostics.text.string = this.diagnosticSummary(); } };
+AppProxyAssistant.prototype.refreshLogs = function () {
+    if (!this.diagnostics) { return; }
+    this.diagnostics.text.string = this.diagnosticSummary();
+    var app = this.currentApplication();
+    var pending = app && this.diagnosticPending[app.id];
+    this.diagnostics.probe.enabled = Boolean(app && ProxyAssistantCore.supportsAdapter(app.adapter) && !pending && !this.store.configError);
+    this.diagnostics.probe.title = pending ? '正在测试…' : '测试代理 HTTPS';
+    this.diagnostics.window.title = app ? app.name + ' · 诊断与日志' : '诊断与日志';
+};
 AppProxyAssistant.prototype.copyDiagnostics = function () {
     var pasteboard = $.NSPasteboard.generalPasteboard;
     pasteboard.clearContents;
@@ -531,17 +679,19 @@ AppProxyAssistant.prototype.copyDiagnostics = function () {
 AppProxyAssistant.prototype.runDiagnostic = function () {
     var self = this;
     var app = this.currentApplication();
+    if (!app || this.diagnosticPending[app.id] || this.store.configError) { return; }
     var proxy = ProxyAssistantCore.getProxy(this.config, app);
-    var target = ProxyAssistantCore.adapterFor(app).testURL;
-    this.diagnostics.probe.enabled = false;
-    this.diagnostics.probe.title = '正在测试…';
-    this.lastDiagnostic = '正在通过 ' + ProxyAssistantCore.proxyURL(proxy) + ' 测试 ' + target;
+    var target = ProxyAssistantCore.testURLFor(app);
+    this.diagnosticPending[app.id] = true;
+    this.diagnosticResults[app.id] = '正在通过 ' + ProxyAssistantCore.proxyURL(proxy) + ' 测试 ' + target;
     this.refreshLogs();
     this.runner.probe(proxy, target, function (probe) {
-        self.lastDiagnostic = new Date().toLocaleTimeString() + ' · ' + probe.message;
-        self.store.log('proxy-https-test', { app: app.id, proxy: ProxyAssistantCore.proxyURL(proxy), ok: probe.ok, message: probe.message });
-        self.diagnostics.probe.enabled = true;
-        self.diagnostics.probe.title = '测试代理 HTTPS';
+        delete self.diagnosticPending[app.id];
+        var current = self.config.applications.filter(function (item) { return item.id === app.id; })[0];
+        if (current && ProxyAssistantCore.supportsAdapter(current.adapter) && ProxyAssistantCore.proxyURL(ProxyAssistantCore.getProxy(self.config, current)) === ProxyAssistantCore.proxyURL(proxy) && ProxyAssistantCore.testURLFor(current) === target) {
+            self.diagnosticResults[app.id] = new Date().toLocaleTimeString() + ' · ' + probe.message;
+        }
+        self.store.log('proxy-https-test', { app: app.id, proxy: ProxyAssistantCore.proxyURL(proxy), target: target, ok: probe.ok, message: probe.message });
         self.refreshLogs();
     });
 };
@@ -568,7 +718,7 @@ function startAssistant(argv) {
         var store = new ProxyAssistantPlatform.Store(directory);
         var config = store.load();
         store.log('platform-self-test', { isolated: true });
-        return JSON.stringify({ schema: config.schemaVersion, metadata: ProxyAssistantPlatform.metadata(config.applications[0].bundlePath), logWritten: ProxyAssistantPlatform.exists(store.logPath), loginStatus: ProxyAssistantPlatform.loginStatus(), accessibility: ProxyAssistantPlatform.accessibilityTrusted(false) });
+        return JSON.stringify({ schema: config.schemaVersion, metadata: config.applications.length ? ProxyAssistantPlatform.metadata(config.applications[0].bundlePath) : {}, logWritten: ProxyAssistantPlatform.exists(store.logPath), loginStatus: ProxyAssistantPlatform.loginStatus(), accessibility: ProxyAssistantPlatform.accessibilityTrusted(false) });
     }
     var preview = args.indexOf('--ui-self-test') !== -1;
     $.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
@@ -578,33 +728,16 @@ function startAssistant(argv) {
         appProxyAssistant.showDiagnostics();
         appProxyAssistant.startMonitoring();
         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.65));
-        var result = { panelWidth: Number(appProxyAssistant.panelView.frame.size.width), panelHeight: Number(appProxyAssistant.panelView.frame.size.height), primaryAction: appProxyAssistant.primaryButton.title.js, settings: Boolean(appProxyAssistant.settings), diagnostics: Boolean(appProxyAssistant.diagnostics), targetState: appProxyAssistant.stateFor(appProxyAssistant.currentApplication()).kind, bundleIdentifier: ProxyAssistantPlatform.string($.NSBundle.mainBundle.bundleIdentifier), configurationPath: appProxyAssistant.store.configPath, loginStatus: ProxyAssistantPlatform.loginStatus() };
+        var result = { version: ProxyAssistantCore.VERSION, applicationCount: appProxyAssistant.config.applications.length, panelWidth: Number(appProxyAssistant.panelView.frame.size.width), panelHeight: Number(appProxyAssistant.panelView.frame.size.height), primaryAction: appProxyAssistant.primaryButton.title.js, settings: Boolean(appProxyAssistant.settings), diagnostics: Boolean(appProxyAssistant.diagnostics), targetState: appProxyAssistant.currentApplication() ? appProxyAssistant.stateFor(appProxyAssistant.currentApplication()).kind : 'empty', bundleIdentifier: ProxyAssistantPlatform.string($.NSBundle.mainBundle.bundleIdentifier), configurationPath: appProxyAssistant.store.configPath, loginStatus: ProxyAssistantPlatform.loginStatus() };
         var renderIndex = args.indexOf('--render-preview');
         if (renderIndex !== -1) {
             var output = args[renderIndex + 1];
             if (!output || output.charAt(0) !== '/') { throw new Error('--render-preview requires an absolute path'); }
             ProxyAssistantPlatform.mkdir(output);
             $.NSApplication.sharedApplication.appearance = $.NSAppearance.appearanceNamed($.NSAppearanceNameAqua);
-            function capture(view, path) {
-                var appearance = $.NSAppearance.appearanceNamed($.NSAppearanceNameAqua);
-                view.appearance = appearance;
-                $.NSAppearance.setCurrentAppearance(appearance);
-                var backdrop = $.NSBox.alloc.initWithFrame(view.bounds);
-                backdrop.boxType = $.NSBoxCustom;
-                backdrop.borderType = $.NSNoBorder;
-                backdrop.fillColor = $.NSColor.windowBackgroundColor;
-                backdrop.transparent = false;
-                view.addSubviewPositionedRelativeTo(backdrop, $.NSWindowBelow, view.subviews.objectAtIndex(0));
-                view.layoutSubtreeIfNeeded;
-                var bitmap = view.bitmapImageRepForCachingDisplayInRect(view.bounds);
-                view.cacheDisplayInRectToBitmapImageRep(view.bounds, bitmap);
-                var data = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-                if (!data.writeToFileAtomically(path, true)) { throw new Error('Could not write preview: ' + path); }
-                backdrop.removeFromSuperview;
-            }
-            capture(appProxyAssistant.panelView, output + '/panel.png');
-            capture(appProxyAssistant.settings.window.contentView, output + '/settings.png');
-            capture(appProxyAssistant.diagnostics.window.contentView, output + '/diagnostics.png');
+            apCaptureView(appProxyAssistant.panelView, output + '/panel.png');
+            apCaptureView(appProxyAssistant.settings.window.contentView, output + '/settings.png');
+            apCaptureView(appProxyAssistant.diagnostics.window.contentView, output + '/diagnostics.png');
             result.previewDirectory = output;
         }
         var reportIndex = args.indexOf('--qa-report');

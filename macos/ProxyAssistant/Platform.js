@@ -49,12 +49,13 @@ var ProxyAssistantPlatform = (function () {
             if (!exists(path + '/Contents/Info.plist')) { return { exists: false }; }
             var info = ObjC.deepUnwrap($.NSDictionary.dictionaryWithContentsOfFile(path + '/Contents/Info.plist'));
             var executable = String(info.CFBundleExecutable || '');
+            var chromiumFramework = ['Electron Framework', 'Chromium Framework', 'Google Chrome Framework', 'Microsoft Edge Framework', 'Brave Browser Framework', 'Vivaldi Framework', 'Opera Framework'].some(function (name) { return exists(path + '/Contents/Frameworks/' + name + '.framework'); });
             return {
-                exists: exists(path + '/Contents/MacOS/' + executable),
+                exists: Boolean(executable) && !/[\/\\]/.test(executable) && !/^\.{1,2}$/.test(executable) && Boolean(fm.isExecutableFileAtPath(path + '/Contents/MacOS/' + executable)),
                 executable: executable,
                 bundleIdentifier: String(info.CFBundleIdentifier || ''),
                 version: String(info.CFBundleShortVersionString || info.CFBundleVersion || ''),
-                chromium: Boolean(info.ChromiumBaseVersion || info.ElectronAsarIntegrity),
+                chromium: Boolean(info.ChromiumBaseVersion || info.ElectronAsarIntegrity || chromiumFramework),
                 name: String(info.CFBundleDisplayName || info.CFBundleName || '')
             };
         } catch (_) { return { exists: false }; }
