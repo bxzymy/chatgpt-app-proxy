@@ -10,16 +10,34 @@ macOS 1.1 版支持为多个应用分别配置代理：ChatGPT、实验性 Claud
 
 ## 下载
 
-打开 [GitHub Releases](https://github.com/bxzymy/chatgpt-app-proxy/releases)，选择与你的平台对应的发布包。如果尚无已公开版本，可使用下方的源码构建方法。
+打开 [GitHub Releases v1.2.0](https://github.com/bxzymy/chatgpt-app-proxy/releases/tag/v1.2.0)，选择与你的平台对应的下载包。
 
 | 平台 | 发布包 | 日常启动入口 | 指南 |
 | --- | --- | --- | --- |
-| Windows | `AppProxy-<版本>-Windows.zip` | 原生托盘助手 `App Proxy.exe` | [Windows 指南](docs/windows.zh-CN.md) |
-| macOS | `AppProxy-<版本>-macOS-universal.zip` | 原生菜单栏助手 `App Proxy.app` | [macOS 指南](docs/macos.zh-CN.md) |
+| Windows | [AppProxy-1.2.0-Windows.zip](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/AppProxy-1.2.0-Windows.zip) | 原生托盘助手 `App Proxy.exe` | [Windows 指南](docs/windows.zh-CN.md) |
+| macOS | [AppProxy-1.2.0-macOS-universal.zip](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/AppProxy-1.2.0-macOS-universal.zip) | 原生菜单栏助手 `App Proxy.app` | [macOS 指南](docs/macos.zh-CN.md) |
 
 每个包包含程序、中英文说明、MIT 许可证和版本／源码提交信息。两个 ZIP 的校验值见同一 Release 的 `SHA256SUMS.txt`。请下载发布附件中的平台 ZIP；GitHub 自动附带的 **Source code** 是源码归档，不包含构建好的程序。
 
-Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公证。首次打开的处理方法见包内说明。当前源码版本为 1.2.0，见 [1.2 发布说明](docs/releases/v1.2.0.md) 与 [发布准备流程](docs/RELEASING.md)；这不表示远端 Release 已发布。
+Windows EXE 未签名；macOS 应用采用 ad-hoc 签名，未进行 Apple 公证。首次打开的处理方法见包内说明。另见 [1.2 发布说明](docs/releases/v1.2.0.md)、[SHA-256 校验表](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/SHA256SUMS.txt) 与 [发布准备流程](docs/RELEASING.md)。
+
+## TUN 模式、Proxifier 与本应用有什么区别？
+
+TUN 是一种网络接管模式，下面以 Mihomo 为例；Proxifier 以 Windows v4 官方文档为准。本应用 Windows 1.2 应用库与 macOS 已有逐应用设置的具体用法分别见平台指南。
+
+| 对比项 | TUN 模式（以 Mihomo 为例） | Proxifier（Windows v4） | 本应用 Selective App Proxy Manager |
+| --- | --- | --- | --- |
+| 接入方式 | 通过虚拟网络接口与路由，把流量送入代理内核 | 透明重定向应用的 TCP 连接 | 通过应用支持的启动参数或进程环境变量配置代理，再启动应用 |
+| 是否要求应用支持显式代理 | 被路由进入 TUN 的流量不要求 | 支持的 TCP 连接不要求 | 要求；支持范围由应用和适配器决定 |
+| 选择范围与规则 | 接口/地址路由加客户端分流规则，可覆盖较广的系统流量 | 按应用、目标域名/IP、端口设定代理、代理链、直连或阻止 | 用户维护应用库；Windows 按应用选择直连/代理，新条目默认直连 |
+| TCP / UDP / QUIC | TCP、UDP 处理取决于协议栈及代理出口能力 | 以 TCP 代理为主，不是通用 UDP/QUIC 隧道 | 随应用自身代理实现，不透明接管 UDP/QUIC |
+| 系统集成 | 创建虚拟接口，可配置自动路由和 DNS 拦截 | 使用自身连接接管引擎，安装与权限要求随版本/发行方式不同 | 不依赖 TUN、不装网络驱动，不修改系统代理、路由或系统 DNS；运行不需管理员权限 |
+| DNS | 由内核配置 DNS 处理与拦截 | 可选择本地或代理端解析，并配置例外 | 由应用与上游代理决定；本工具不管理系统 DNS |
+| 节点与分流 | 由代理客户端/内核选择出口和规则 | 按规则选择代理服务器或代理链 | 接入已有 HTTP/Mixed 入口；节点选择和目标地址分流由上游客户端负责 |
+| 成本与分发 | 取决于所选客户端/内核 | 试用后需商业授权，提供 Standard / Portable 等发行方式 | MIT 开源；Windows 单文件 EXE、macOS 原生应用 |
+| 适合的需求 | 需要覆盖不支持显式代理的应用及更广的流量 | 需要对不支持代理的 TCP 应用按进程、地址等设置规则 | 希望用轻量列表管理兼容应用的启动、重启和显式代理配置 |
+
+依据：[Mihomo TUN 配置](https://wiki.metacubex.one/config/inbound/tun/)、Proxifier 的[连接与安装说明](https://www.proxifier.com/features.html)、[规则](https://www.proxifier.com/docs/win-v4/rules.html)、[DNS](https://www.proxifier.com/docs/win-v4/dns.html)及[授权说明](https://www.proxifier.com/docs/win-v4/trial.html)。本应用选择“使用代理”表示让兼容应用连接到配置的代理入口，最终代理或直连出口仍由该入口的规则决定。
 
 ## 第一次使用
 

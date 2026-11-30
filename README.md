@@ -10,16 +10,34 @@ On macOS, version 1.1 adds independent proxy settings for multiple applications:
 
 ## Download
 
-Open [GitHub Releases](https://github.com/bxzymy/chatgpt-app-proxy/releases) and choose the package for your platform. If no published release is available, use the source-build commands below.
+Download [v1.2.0 from GitHub Releases](https://github.com/bxzymy/chatgpt-app-proxy/releases/tag/v1.2.0), choosing the package for your platform.
 
 | Platform | Release package | Daily entry point | Guide |
 | --- | --- | --- | --- |
-| Windows | `AppProxy-<version>-Windows.zip` | Native tray assistant `App Proxy.exe` | [Windows guide](docs/windows.md) |
-| macOS | `AppProxy-<version>-macOS-universal.zip` | Native menu bar assistant `App Proxy.app` | [macOS guide](docs/macos.md) |
+| Windows | [AppProxy-1.2.0-Windows.zip](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/AppProxy-1.2.0-Windows.zip) | Native tray assistant `App Proxy.exe` | [Windows guide](docs/windows.md) |
+| macOS | [AppProxy-1.2.0-macOS-universal.zip](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/AppProxy-1.2.0-macOS-universal.zip) | Native menu bar assistant `App Proxy.app` | [macOS guide](docs/macos.md) |
 
 Each package includes the application, English and Chinese instructions, the MIT license, and source/version metadata. `SHA256SUMS.txt` accompanies the two ZIPs. Download a platform ZIP from release assets; GitHub's automatic **Source code** archives contain source rather than a built app.
 
-Windows builds are unsigned. macOS builds use ad-hoc signing without Apple notarization; the package instructions cover first-open handling. Source version is 1.2.0; see [release notes](docs/releases/v1.2.0.md) and [release preparation](docs/RELEASING.md). This does not imply that a remote 1.2 release has been published.
+Windows builds are unsigned. macOS builds use ad-hoc signing without Apple notarization; the package instructions cover first-open handling. See [release notes](docs/releases/v1.2.0.md), [SHA-256 checksums](https://github.com/bxzymy/chatgpt-app-proxy/releases/download/v1.2.0/SHA256SUMS.txt), and [release preparation](docs/RELEASING.md).
+
+## TUN mode, Proxifier, or this application?
+
+TUN is a networking mode rather than one product; its column below uses Mihomo as the example. Proxifier refers to its documented Windows v4 behavior. This application's Windows 1.2 library and existing macOS settings are described separately in the platform guides.
+
+| Aspect | TUN mode (Mihomo example) | Proxifier (Windows v4) | Selective App Proxy Manager |
+| --- | --- | --- | --- |
+| How traffic enters a proxy | Virtual network interface and routing into the proxy core | Transparently redirects application TCP connections | Starts the selected app with its supported proxy arguments or process environment |
+| App must support explicit proxy settings | No, for traffic routed into TUN | No, for supported TCP connections | Yes; support depends on the app and adapter |
+| Selection and rules | Routed interfaces/addresses plus the client's routing rules; can cover broad system traffic | Rules by application, destination host/IP, and port; proxy, chain, direct, or block | User-maintained app library; Windows offers direct/proxy startup policy, with new entries direct by default |
+| TCP / UDP / QUIC | TCP and UDP handling depends on the stack and outbound proxy | TCP proxification; not a general UDP/QUIC tunnel | Follows the app's proxy implementation; no transparent UDP/QUIC capture |
+| System integration | Virtual interface; automatic routing and DNS interception are configurable | Own connection interception engine; installation/permissions depend on edition | No TUN, network driver, system proxy, route, or system DNS changes; no administrator access required to run |
+| DNS | Configurable DNS handling/interception in the core | Local or proxy-side hostname resolution, with exclusions | DNS behavior follows the app and upstream proxy; this app does not manage system DNS |
+| Proxy selection | Client/core chooses outbound nodes and routing | Proxies and proxy chains selected by rules | Reuses an existing HTTP/Mixed endpoint; node selection and destination routing stay upstream |
+| Cost / distribution | Depends on the chosen client/core | Commercial license after its trial; Standard and Portable editions | MIT-licensed source; single-file Windows EXE and native macOS app |
+| Useful when | You need traffic coverage beyond apps that honor explicit proxies | You need application/destination rules for TCP apps without proxy support | You want a small app list, launch/restart actions, and explicit proxy configuration for compatible apps |
+
+References: [Mihomo TUN options](https://wiki.metacubex.one/config/inbound/tun/), [Proxifier connections and installation](https://www.proxifier.com/features.html), [rules](https://www.proxifier.com/docs/win-v4/rules.html), [DNS](https://www.proxifier.com/docs/win-v4/dns.html), and [licensing](https://www.proxifier.com/docs/win-v4/trial.html). Choosing proxy in this app connects a compatible app to the configured endpoint; that endpoint's rules still choose the final proxy/direct exit.
 
 ## Quick start
 
